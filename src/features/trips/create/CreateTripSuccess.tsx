@@ -5,7 +5,7 @@ import { ButtonLink } from '../../../shared/components/ButtonLink';
 import { Drawer } from '../../../shared/components/Drawer';
 import { Link } from 'react-router';
 import { Alert } from '../../../shared/components/Alert';
-import mascot from '../../../shared/assets/figma/ddfc7.png';
+import mascot from '../../../shared/assets/wolfi/wolfi-happy.webp';
 import styles from './CreateTripPage.module.css';
 
 export function CreateTripSuccess({

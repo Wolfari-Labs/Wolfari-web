@@ -2,7 +2,7 @@ import destinationPhoto from '../../../shared/assets/figma/06bd1.png';
 import destinationThumb1 from '../../../shared/assets/figma/ead32.svg';
 import destinationThumb2 from '../../../shared/assets/figma/5b6b8.svg';
 import destinationThumb3 from '../../../shared/assets/figma/274c0.svg';
-import mascotReadingMap from '../../../shared/assets/v2/mascot-reading-map.png';
+import mascotReadingMap from '../../../shared/assets/wolfi/wolfi-map.webp';
 import thumbDaNang from '../../../shared/assets/v2/destination-danang.jpg';
 import thumbPhuQuoc from '../../../shared/assets/v2/destination-phuquoc.jpg';
 import thumbSaPa from '../../../shared/assets/v2/destination-sapa.jpg';

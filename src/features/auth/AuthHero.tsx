@@ -1,5 +1,5 @@
 import heroPhoto from '../../shared/assets/figma/home-auth/1dc61.png';
-import wavingMascot from '../../shared/assets/figma/home-auth/ddfc7.png';
+import wavingMascot from '../../shared/assets/wolfi/wolfi-wave.webp';
 import pin from '../../shared/assets/figma/home-auth/8c4d0.svg';
 import calendar from '../../shared/assets/figma/home-auth/57432.svg';
 import map from '../../shared/assets/figma/home-auth/abc56.svg';

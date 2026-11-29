@@ -4,7 +4,7 @@ import type { TripLifecycle, TripListItem } from '../model/trip-list';
 import { tripDateLabel } from '../model/trip-list-query';
 import { ActionMenu } from '../../../shared/components/Ui';
 import { Icon } from '../../../shared/components/Icon';
-import mascot from '../../../shared/assets/v2/mascot-waving.png';
+import mascot from '../../../shared/assets/wolfi/wolfi-wave.webp';
 import styles from './TripCard.module.css';
 import { useTripCoverImage } from '../hooks/use-trip-cover-image';
 

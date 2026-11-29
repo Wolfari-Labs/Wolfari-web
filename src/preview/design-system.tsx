@@ -27,6 +27,7 @@ import { uiAssets } from '../shared/assets/asset-map';
 import '../shared/styles/fonts.css';
 import '../shared/styles/global.css';
 import styles from './design-system.module.css';
+import { WolfiIdentityPreview } from './WolfiIdentityPreview';
 
 function DesignSystemPreview() {
   const [loading, setLoading] = useState(false);
@@ -299,6 +300,7 @@ function DesignSystemPreview() {
         </Drawer>
         <SuccessToast message={success} onDismiss={() => setSuccess('')} />
       </section>
+      <WolfiIdentityPreview />
       <footer>UI foundation preview · Không có mutation hoặc kết nối Backend.</footer>
     </main>
   );
