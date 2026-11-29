@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { useRuntimeServices } from '../../app/gateway-context';
 import { paths } from '../../app/route-paths';
-import bellIcon from '../../shared/assets/figma/new-surfaces/0e4d8.svg';
+import { WolfariIcon } from '../../shared/brand/WolfariIcon';
 import styles from './Notifications.module.css';
 export function Notifications({ actor }: { actor: string }) {
   const repository = useRuntimeServices()?.notifications;
@@ -15,13 +15,19 @@ export function Notifications({ actor }: { actor: string }) {
     retry: false,
   });
   return (
-      <Link
-        to={paths.notifications}
-        className={styles.bell}
-        aria-label={dot.data?.items.length ? 'Thông báo · Có tin chưa đọc' : 'Thông báo'}
-      >
-        <img src={bellIcon} alt="" />
-        {!!dot.data?.items.length && <span className={styles.dot} />}
-      </Link>
+    <Link
+      to={paths.notifications}
+      className={styles.bell}
+      aria-label={dot.data?.items.length ? 'Thông báo · Có tin chưa đọc' : 'Thông báo'}
+    >
+      <WolfariIcon name="bell" size={20} tone="color" />
+      {/* New unread items stamp the dot once with a single ripple; it never blinks. */}
+      {!!dot.data?.items.length && (
+        <>
+          <span className={styles.ripple} aria-hidden="true" />
+          <span className={styles.dot} />
+        </>
+      )}
+    </Link>
   );
 }

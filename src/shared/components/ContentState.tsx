@@ -3,6 +3,8 @@ import styles from './ContentState.module.css';
 import { Button } from './Button';
 import { Skeleton } from './Skeleton';
 import { ButtonLink } from './ButtonLink';
+import { CompassLoader } from '../brand/CompassLoader';
+import { WolfiScene, type WolfiSceneKind } from '../brand/WolfiScene';
 
 const messages = {
   PERMISSION_DENIED: ['Bạn không có quyền truy cập', 'Chọn nội dung bạn có quyền xem để tiếp tục.'],
@@ -18,6 +20,9 @@ export function ContentState({
   showHome = false,
   onReload,
   headingLevel = 1,
+  scene,
+  title: customTitle,
+  description: customDescription,
 }: {
   state: 'loading' | 'empty' | 'error' | 'placeholder' | 'not-found' | 'unavailable';
   headingLevel?: 1 | 2;
@@ -25,8 +30,12 @@ export function ContentState({
   onRetry?: () => void;
   showHome?: boolean;
   onReload?: () => void;
+  /** Wolfi illustration; not-found and retryable errors pick one by default. `null` hides it. */
+  scene?: WolfiSceneKind | null;
+  title?: string;
+  description?: string;
 }) {
-  const [title, description] =
+  const [defaultTitle, defaultDescription] =
     state === 'unavailable'
       ? ['Chức năng chưa khả dụng', 'Bạn có thể tiếp tục ở những mục khác của chuyến đi.']
       : error
@@ -40,6 +49,16 @@ export function ContentState({
               : state === 'not-found'
                 ? ['Không tìm thấy trang', 'Chọn một mục trong thanh điều hướng để tiếp tục.']
                 : ['Không gian làm việc', 'Chọn một mục trong thanh điều hướng để bắt đầu.'];
+  const title = customTitle ?? defaultTitle;
+  const description = customDescription ?? defaultDescription;
+  const illustration =
+    scene !== undefined
+      ? scene
+      : state === 'not-found' || error?.code === 'RESOURCE_NOT_FOUND'
+        ? 'not-found'
+        : (state === 'error' || error) && onRetry
+          ? 'save-failed'
+          : null;
   const Heading = headingLevel === 1 ? 'h1' : 'h2';
   return (
     <section
@@ -47,7 +66,11 @@ export function ContentState({
       aria-busy={state === 'loading'}
       role={state === 'error' ? 'alert' : 'status'}
     >
+      {state === 'loading' && <CompassLoader className={styles.loader} />}
       {state === 'loading' && <Skeleton className={styles.skeleton} />}
+      {illustration && state !== 'loading' && (
+        <WolfiScene kind={illustration} size="sm" className={styles.scene} />
+      )}
       <Heading>{title}</Heading>
       <p>{description}</p>
       {error?.correlationId && (

@@ -1,0 +1,297 @@
+/* Identity board "Thông báo": six toast kinds on a frosted white card. Layered on the
+   Ui.module.css toast primitives (viewport, swipe and exit stay there). */
+.toast.toast {
+  --toast-tone: #23784f;
+  --toast-wash: #d6f5e8;
+  position: relative;
+  gap: 12px;
+  min-height: 60px;
+  padding: 12px 14px 12px 12px;
+  border: 0;
+  border-radius: 22px;
+  background: rgb(255 255 255 / 92%);
+  box-shadow:
+    0 14px 36px -8px rgb(31 42 68 / 32%),
+    0 2px 6px rgb(31 42 68 / 8%);
+  color: #1f2a44;
+  font-family: var(--v2-font);
+  overflow: hidden;
+  animation: toast-in 520ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+.toast[data-kind='error'] {
+  --toast-tone: #c2361f;
+  --toast-wash: #fdece7;
+}
+.toast[data-kind='warning'] {
+  --toast-tone: #b7791f;
+  --toast-wash: #fff0c2;
+}
+.toast[data-kind='info'] {
+  --toast-tone: #245cb8;
+  --toast-wash: #dce9ff;
+}
+.toast[data-kind='notice'] {
+  --toast-tone: #b7791f;
+  --toast-wash: #fff0c2;
+}
+.toast[data-kind='celebrate'] {
+  --toast-tone: #6b4ee6;
+  --toast-wash: #e9e1ff;
+}
+.slot {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  flex: none;
+}
+.badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 18px;
+  background: var(--toast-wash);
+  color: var(--toast-tone);
+  animation: 600ms both;
+  animation-delay: 140ms;
+}
+.toast[data-kind='success'] .badge {
+  animation-name: badge-stamp;
+  animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.toast[data-kind='error'] .badge {
+  animation-name: badge-shake;
+  animation-duration: 300ms;
+}
+.toast[data-kind='warning'] .badge {
+  animation-name: badge-pulse;
+}
+.toast[data-kind='info'] .badge {
+  animation-name: badge-spin;
+  animation-timing-function: cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+.toast[data-kind='notice'] .badge {
+  animation-name: badge-ring;
+  animation-duration: 560ms;
+  transform-origin: 50% 15%;
+}
+.toast[data-kind='celebrate'] .badge {
+  animation-name: badge-hop;
+  animation-duration: 700ms;
+}
+.bang {
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+}
+.wolfi {
+  width: 34px;
+  height: 40px;
+  margin-top: 8px;
+  object-fit: contain;
+}
+.burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+.spark {
+  position: absolute;
+  left: -4.5px;
+  top: -4.5px;
+  width: 9px;
+  height: 9px;
+  opacity: 0;
+  animation: spark 720ms cubic-bezier(0.23, 1, 0.32, 1) 120ms both;
+}
+.copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.title {
+  color: #1f2a44;
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.message {
+  color: #1f2a44;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.action {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #dce9ff;
+  color: #245cb8;
+  font: 900 13px var(--v2-font);
+  cursor: pointer;
+}
+.action:focus-visible {
+  outline: 3px solid #5b8cff;
+  outline-offset: 2px;
+}
+.close.close {
+  min-width: 36px;
+  height: 36px;
+  margin-left: 0;
+  color: #586980;
+}
+.close.close:hover {
+  background: #eef2fa;
+}
+.bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--toast-tone);
+  opacity: 0.45;
+  transform-origin: 0 50%;
+  animation: bar linear both;
+}
+.toast[data-paused] .bar {
+  animation-play-state: paused;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes badge-stamp {
+  from {
+    transform: rotate(-30deg) scale(0.3);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes badge-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  45% {
+    transform: translateX(6px);
+  }
+  70% {
+    transform: translateX(-4px);
+  }
+  85% {
+    transform: translateX(4px);
+  }
+}
+@keyframes badge-pulse {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: scale(1.16);
+  }
+  50% {
+    transform: scale(1);
+  }
+  75% {
+    transform: scale(1.1);
+  }
+}
+@keyframes badge-spin {
+  from {
+    transform: rotate(-180deg) scale(0.6);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes badge-ring {
+  0%,
+  100% {
+    transform: none;
+  }
+  16% {
+    transform: rotate(18deg);
+  }
+  36% {
+    transform: rotate(-15deg);
+  }
+  54% {
+    transform: rotate(11deg);
+  }
+  70% {
+    transform: rotate(-7deg);
+  }
+  86% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes badge-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: translateY(-7px);
+  }
+  60% {
+    transform: translateY(1px);
+  }
+}
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(9px) scale(0.2);
+  }
+  15% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateX(26px) rotate(180deg) scale(0.6);
+  }
+}
+@keyframes bar {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast.toast,
+  .badge,
+  .bar {
+    animation: none !important;
+  }
+  .spark {
+    display: none;
+  }
+}

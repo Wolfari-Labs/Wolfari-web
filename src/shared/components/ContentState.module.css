@@ -64,3 +64,10 @@
 .state > button {
   margin-top: 16px;
 }
+.loader {
+  display: block;
+  margin: 0 auto 16px;
+}
+.scene {
+  margin: 0 auto 20px;
+}

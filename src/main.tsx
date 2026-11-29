@@ -9,6 +9,7 @@ import { createRouter } from './app/router';
 import { paths } from './app/route-paths';
 import { selectShellRepository } from './infrastructure/repositories/select-shell-repository';
 import { ContentState } from './shared/components/ContentState';
+import { releaseSplash } from './app/splash';
 import type { ShellRepository } from './features/shell/repositories/shell.repository';
 import type { TripRepository } from './features/trips/repositories/trip.repository';
 import { selectTripRepository } from './infrastructure/repositories/select-trip-repository';
@@ -222,6 +223,7 @@ async function start() {
         </ErrorBoundary>
       </StrictMode>,
     );
+    releaseSplash();
   } catch (error) {
     root.render(
       error instanceof Error && error.message.startsWith('Demo 1 cần') ? (
@@ -236,6 +238,7 @@ async function start() {
         />
       ),
     );
+    releaseSplash();
   }
 }
 void start();

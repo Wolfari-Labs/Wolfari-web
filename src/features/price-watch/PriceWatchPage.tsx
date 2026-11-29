@@ -25,7 +25,7 @@ import { Select } from '../../shared/components/Select';
 import { Alert } from '../../shared/components/Alert';
 import { ContentState } from '../../shared/components/ContentState';
 import type { DomainError } from '../../shared/types/result';
-import mascot from '../../shared/assets/v2/mascot-reading-map.png';
+import mascot from '../../shared/assets/wolfi/wolfi-map.webp';
 import styles from './PriceWatchPage.module.css';
 import { RuntimePriceWatchPage } from './RuntimePriceWatchPage';
 

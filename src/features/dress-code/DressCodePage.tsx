@@ -22,7 +22,7 @@ import beachSwatch3 from '../../shared/assets/figma/7e261.svg';
 import eveningSwatch1 from '../../shared/assets/figma/87080.svg';
 import eveningSwatch2 from '../../shared/assets/figma/85af1.svg';
 import eveningSwatch3 from '../../shared/assets/figma/41300.svg';
-import officialLogo from '../../shared/assets/figma/44363.png';
+import officialLogo from '../../shared/assets/wolfi/wolfari-wordmark.webp';
 import { GatewayDressCodePage } from './GatewayDressCodePage';
 import { activePlan, validDressWrite } from '../plan/model/preparation';
 import { planDays } from '../plan/model/plan-presentation';

@@ -23,7 +23,7 @@ import { Icon } from '../../shared/components/Icon';
 import { Alert } from '../../shared/components/Alert';
 import { ActionMenu, Badge, ConfirmDialog } from '../../shared/components/Ui';
 import { PriceHistoryChart } from './PriceHistoryChart';
-import mascot from '../../shared/assets/v2/mascot-reading-map.png';
+import mascot from '../../shared/assets/wolfi/wolfi-map.webp';
 import { ContentState } from '../../shared/components/ContentState';
 import styles from '../../shared/styles/DemoWorkspace.module.css';
 import priceStyles from './RuntimePriceWatchPage.module.css';
