@@ -10,7 +10,7 @@ import { ContentState } from '../../shared/components/ContentState';
 import { useWriteScope } from '../../shared/lib/use-write-scope';
 import { commandFailure } from '../../shared/lib/command-failure';
 import type { NotificationItem } from './notification.repository';
-import mascot from '../../shared/assets/figma/new-surfaces/4ff86.png';
+import mascot from '../../shared/assets/wolfi/wolfi-map.webp';
 import invitationIcon from '../../shared/assets/figma/new-surfaces/34c4c.svg';
 import planIcon from '../../shared/assets/figma/new-surfaces/e2b00.svg';
 import packingIcon from '../../shared/assets/figma/new-surfaces/7df3f.svg';
@@ -169,7 +169,7 @@ function RuntimeNotificationCenter({ actor }: { actor: string }) {
     }}>Tải lại danh sách</Button>}</Alert>}
     {!repository ? <ContentState state="unavailable" /> : inbox.isPending ? <ContentState state="loading" /> : null}
     {inbox.isError && <Alert tone="error">Không tải được thông báo. <Button variant="plain" onClick={() => void (inbox.isFetchNextPageError ? inbox.fetchNextPage() : inbox.refetch())}>Thử lại</Button></Alert>}
-    {available && !items.length && <ContentState state="empty" />}
+    {available && !items.length && <ContentState state="empty" scene="no-notifications" title="Chưa có thông báo" description="Mọi thứ đều yên ổn. Thông báo mới của chuyến đi sẽ hiện ở đây." />}
     {inbox.hasNextPage && <Button variant="outline" loading={inbox.isFetchingNextPage} onClick={() => void inbox.fetchNextPage()}>Tải thêm</Button>}
   </NotificationCenterView>;
 }

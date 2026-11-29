@@ -141,7 +141,7 @@
   width: clamp(90px, 22vw, 150px);
   height: auto;
   aspect-ratio: 150 / 124;
-  object-fit: cover;
+  object-fit: contain;
   pointer-events: none;
 }
 

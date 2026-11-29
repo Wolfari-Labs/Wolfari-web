@@ -5,10 +5,330 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f4fbfe" />
     <meta name="referrer" content="no-referrer" />
-    <link rel="icon" type="image/png" href="/src/shared/assets/figma/44363.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/brand/wolfari-icon-32.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/brand/wolfari-icon-64.png" />
+    <link rel="apple-touch-icon" href="/brand/wolfari-icon-180.png" />
+    <link rel="preload" as="image" href="/splash/wolfi-mark.webp" />
     <title>Wolfari · Travel Workspace</title>
+    <!-- Splash (Wolfi identity "Màn khởi động: sao la bàn tìm đường"): painted before the app
+         bundle loads, shown once per browser session, removed by src/app/splash.ts. -->
+    <style>
+      #wolfari-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483000;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: #eaf0ff;
+        cursor: pointer;
+        transition:
+          opacity 260ms ease-in,
+          visibility 0s linear 260ms;
+      }
+      #wolfari-splash.is-leaving {
+        opacity: 0;
+        visibility: hidden;
+      }
+      #wolfari-splash .sp-bg {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(180deg, #eaf0ff 0%, #f3f0ff 50%, #e9fbf3 100%);
+        opacity: 0;
+        animation: spFade 420ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+      }
+      #wolfari-splash .sp-stage {
+        position: relative;
+        width: 240px;
+        height: 255px;
+        margin-top: 152px;
+        transform: scale(var(--sp-scale, 1));
+      }
+      @media (min-width: 768px) {
+        #wolfari-splash {
+          --sp-scale: 1.25;
+        }
+      }
+      #wolfari-splash .sp-halo {
+        position: absolute;
+        left: 8px;
+        top: -36px;
+        width: 224px;
+        height: 224px;
+        opacity: 0;
+        animation: spHalo 700ms cubic-bezier(0.23, 1, 0.32, 1) forwards;
+      }
+      #wolfari-splash .sp-halo svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+        animation: spSpin 16s linear infinite;
+      }
+      #wolfari-splash .sp-mark {
+        position: absolute;
+        left: 44px;
+        top: 0;
+        width: 152px;
+        height: 152px;
+        transform-origin: 50% 100%;
+        animation: spHop 900ms ease-out forwards;
+      }
+      #wolfari-splash .sp-word {
+        position: absolute;
+        left: 20px;
+        top: 198px;
+        width: 200px;
+        height: 57px;
+        opacity: 0;
+        animation: spWord 460ms cubic-bezier(0.23, 1, 0.32, 1) 300ms forwards;
+      }
+      #wolfari-splash .sp-fly {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 18.4px;
+        height: 18.4px;
+        offset-path: path('M128.7 116.6 Q248 -26 210.8 210.0');
+        offset-rotate: 0deg;
+        offset-anchor: 50% 50%;
+        offset-distance: 0%;
+        animation: spFly 640ms cubic-bezier(0.45, 0, 0.2, 1) 380ms forwards;
+      }
+      #wolfari-splash .sp-land {
+        width: 100%;
+        height: 100%;
+        animation: spLand 420ms ease-out 1020ms both;
+      }
+      #wolfari-splash .sp-spin {
+        width: 100%;
+        height: 100%;
+        animation: spStar 640ms cubic-bezier(0.45, 0, 0.2, 1) 380ms both;
+      }
+      #wolfari-splash .sp-spin svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #wolfari-splash .sp-spark {
+        position: absolute;
+        left: 208.3px;
+        top: 207.5px;
+        width: 5px;
+        height: 5px;
+        border-radius: 3px;
+        background: #f6c445;
+        opacity: 0;
+        animation: spBurst 440ms cubic-bezier(0.23, 1, 0.32, 1) 1020ms forwards;
+      }
+      #wolfari-splash .sp-s1 {
+        --dx: 1;
+        --dy: -1;
+      }
+      #wolfari-splash .sp-s2 {
+        --dx: 1;
+        --dy: 1;
+      }
+      #wolfari-splash .sp-s3 {
+        --dx: -1;
+        --dy: 1;
+      }
+      #wolfari-splash .sp-s4 {
+        --dx: -1;
+        --dy: -1;
+      }
+      @keyframes spFade {
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes spHalo {
+        from {
+          opacity: 0;
+          transform: scale(0.72);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes spSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @keyframes spHop {
+        0% {
+          transform: none;
+        }
+        10% {
+          transform: scale(1.05, 0.95);
+        }
+        25% {
+          transform: translateY(-14px) rotate(-5deg) scale(0.95, 1.05);
+        }
+        50% {
+          transform: translateY(2px) rotate(1deg) scale(1.02, 0.98);
+        }
+        72% {
+          transform: translateY(-2px) rotate(0deg);
+        }
+        100% {
+          transform: none;
+        }
+      }
+      @keyframes spWord {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes spFly {
+        to {
+          offset-distance: 100%;
+        }
+      }
+      @keyframes spStar {
+        0% {
+          transform: rotate(0deg) scale(1.07);
+        }
+        50% {
+          transform: rotate(225deg) scale(1.55);
+        }
+        100% {
+          transform: rotate(450deg) scale(1);
+        }
+      }
+      @keyframes spLand {
+        0% {
+          transform: scale(1);
+        }
+        18% {
+          transform: scale(1.4);
+        }
+        60% {
+          transform: scale(0.92);
+        }
+        100% {
+          transform: scale(1);
+        }
+      }
+      @keyframes spBurst {
+        0% {
+          opacity: 0;
+          transform: translate(calc(var(--dx) * 4px), calc(var(--dy) * 4px));
+        }
+        12% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translate(calc(var(--dx) * 13px), calc(var(--dy) * 13px)) scale(0.4);
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="wolfari-splash" aria-hidden="true">
+      <div class="sp-bg"></div>
+      <div class="sp-stage">
+        <div class="sp-halo">
+          <svg viewBox="0 0 264 264" focusable="false">
+            <defs>
+              <linearGradient id="sp-ring" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#5B8CFF" />
+                <stop offset="1" stop-color="#3CC9B0" />
+              </linearGradient>
+            </defs>
+            <circle cx="132" cy="132" r="108" fill="#FFFFFF" fill-opacity="0.62" />
+            <circle
+              cx="132"
+              cy="132"
+              r="108"
+              fill="none"
+              stroke="url(#sp-ring)"
+              stroke-opacity="0.38"
+              stroke-width="2"
+            />
+            <circle
+              cx="132"
+              cy="132"
+              r="124"
+              fill="none"
+              stroke="url(#sp-ring)"
+              stroke-opacity="0.5"
+              stroke-width="3"
+              stroke-linecap="round"
+              stroke-dasharray="0.1 11.6"
+            />
+            <g fill="#1F2A44" fill-opacity="0.22">
+              <path d="M132 2 136 13H128Z" />
+              <path d="M262 132 251 136V128Z" />
+              <path d="M132 262 128 251H136Z" />
+              <path d="M2 132 13 128V136Z" />
+            </g>
+          </svg>
+        </div>
+        <img class="sp-mark" src="/splash/wolfi-mark.webp" alt="" width="152" height="152" />
+        <img class="sp-word" src="/splash/wolfari-wordmark.webp" alt="" width="200" height="57" />
+        <div class="sp-spark sp-s1"></div>
+        <div class="sp-spark sp-s2"></div>
+        <div class="sp-spark sp-s3"></div>
+        <div class="sp-spark sp-s4"></div>
+        <div class="sp-fly">
+          <div class="sp-land">
+            <div class="sp-spin">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path
+                  d="M12 2Q13.6 10.4 22 12Q13.6 13.6 12 22Q10.4 13.6 2 12Q10.4 10.4 12 2Z"
+                  fill="#EBA82C"
+                />
+                <path
+                  d="M12 6.2Q12.7 11.3 17.8 12Q12.7 12.7 12 17.8Q11.3 12.7 6.2 12Q11.3 11.3 12 6.2Z"
+                  fill="#F6C445"
+                />
+                <circle cx="12" cy="12" r="2.3" fill="#B7791F" />
+                <circle cx="12" cy="12" r="1.05" fill="#FFF4D6" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Once per browser session; never for automation or reduced motion. Any click or key skips.
+      (function () {
+        var splash = document.getElementById('wolfari-splash');
+        var seen = false;
+        try {
+          seen = sessionStorage.getItem('wolfari:splash') === '1';
+        } catch (error) {}
+        var reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (seen || reduced || navigator.webdriver) {
+          splash.remove();
+          return;
+        }
+        try {
+          sessionStorage.setItem('wolfari:splash', '1');
+        } catch (error) {}
+        splash.dataset.start = String(performance.now());
+        function leave() {
+          if (splash.classList.contains('is-leaving')) return;
+          splash.classList.add('is-leaving');
+          setTimeout(function () {
+            splash.remove();
+          }, 300);
+        }
+        window.__wolfariLeaveSplash = leave;
+        splash.addEventListener('click', leave);
+        addEventListener('keydown', leave, { once: true });
+        // Safety net: never cover the app for long if the bundle is slow or fails.
+        setTimeout(leave, 4000);
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,6 +1,6 @@
 import heroPhoto from '../../shared/assets/figma/1dc61.png';
 import mapArt from '../../shared/assets/v2/map-art.svg';
-import wavingMascot from '../../shared/assets/v2/mascot-waving.png';
+import wavingMascot from '../../shared/assets/wolfi/wolfi-wave.webp';
 import { Icon } from '../../shared/components/Icon';
 import styles from './HomePreviews.module.css';
 

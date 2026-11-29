@@ -21,9 +21,9 @@ import {
   recipientInvitationErrorMessage,
   refreshInvitationProjections,
 } from './invitation-feedback';
-import { CalendarClock, Check, Compass, Hourglass, Mail, X } from 'lucide-react';
+import { WolfariIcon } from '../../shared/brand/WolfariIcon';
 import styles from './InvitationPage.module.css';
-import mascot from '../../shared/assets/v2/mascot-waving.png';
+import mascot from '../../shared/assets/wolfi/wolfi-wave.webp';
 import invitationStyles from './Invitations.module.css';
 
 const invitationStatus = {
@@ -326,7 +326,7 @@ function InvitationResponse({
         preview && (
           <p className={styles.inviter}>
             <span className={styles.inviterIcon} aria-hidden="true">
-              <Mail size={16} strokeWidth={2.2} />
+              <WolfariIcon name="mail" size={16} />
             </span>
             <span>
               {preview.inviterDisplayName || 'Một thành viên'} mời bạn tham gia{' '}
@@ -361,7 +361,7 @@ function InvitationResponse({
           <div data-tone="sky">
             <dt>
               <span className={styles.tileIcon} aria-hidden="true">
-                <CalendarClock size={16} strokeWidth={2.2} />
+                <WolfariIcon name="calendar" size={16} />
               </span>
               Hết hạn
             </dt>
@@ -370,7 +370,7 @@ function InvitationResponse({
           <div data-tone="butter">
             <dt>
               <span className={styles.tileIcon} aria-hidden="true">
-                <Hourglass size={16} strokeWidth={2.2} />
+                <WolfariIcon name="clock" size={16} />
               </span>
               Trạng thái lời mời
             </dt>
@@ -379,7 +379,7 @@ function InvitationResponse({
           <div data-tone="lilac">
             <dt>
               <span className={styles.tileIcon} aria-hidden="true">
-                <Compass size={16} strokeWidth={2.2} />
+                <WolfariIcon name="compass" size={16} />
               </span>
               Vai trò khi tham gia
             </dt>
@@ -397,14 +397,14 @@ function InvitationResponse({
         <div className={styles.responseActions}>
           <Button
             variant="outline"
-            icon={<X size={18} strokeWidth={2.4} />}
+            icon={<WolfariIcon name="close" size={18} />}
             disabled={pending || (attempt !== null && attempt.action !== 'decline')}
             onClick={() => void respond('decline')}
           >
             {attempt?.action === 'decline' ? 'Thử lại từ chối' : 'Từ chối'}
           </Button>
           <Button
-            icon={<Check size={18} strokeWidth={2.6} />}
+            icon={<WolfariIcon name="check" size={18} />}
             disabled={pending || (attempt !== null && attempt.action !== 'accept')}
             onClick={() => void respond('accept')}
           >
@@ -592,7 +592,7 @@ function MyInvitations() {
                   {attempt?.action === 'decline' ? 'Thử lại từ chối' : 'Từ chối'}
                 </Button>
                 <Button
-                  icon={<Check size={18} aria-hidden="true" />}
+                  icon={<WolfariIcon name="check" size={18} />}
                   loading={busy === item.id && attempt?.action === 'accept'}
                   disabled={
                     busy !== null ||

@@ -11,7 +11,8 @@
   color: var(--v2-ink);
   box-shadow: var(--v2-shadow-card), var(--v2-inset);
 }
-.bell img {
+.bell img,
+.bell svg {
   display: block;
   width: 20px;
   height: 20px;
@@ -26,6 +27,47 @@
   border-radius: 50%;
   top: 8px;
   right: 7px;
+  animation: dot-stamp 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.ripple {
+  position: absolute;
+  top: 10px;
+  right: 9px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6f59;
+  pointer-events: none;
+  animation: dot-ripple 700ms cubic-bezier(0.23, 1, 0.32, 1) 120ms both;
+}
+@keyframes dot-stamp {
+  from {
+    transform: rotate(-30deg) scale(0.3);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes dot-ripple {
+  0% {
+    opacity: 0;
+    transform: scale(1);
+  }
+  20% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(3.2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+  .ripple {
+    display: none;
+  }
 }
 /* Web v2 W18 notification channels (Figma 944:16197…16248). */
 .preferences {
