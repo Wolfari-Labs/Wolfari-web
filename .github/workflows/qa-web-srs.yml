@@ -28,8 +28,11 @@ jobs:
       - run: pnpm exec tsc -p tsconfig.qa.json
       - run: node --test scripts/qa-report.check.mjs
   real-web:
-    # Never execute untrusted fork code with TEST credentials. Protected environment approval required.
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    # Enable PR smoke only after the protected TEST environment has been provisioned.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.QA_REAL_WEB_ON_PR == 'true')
     needs: foundation
     environment: wolfari-test
     runs-on: ubuntu-latest
@@ -46,6 +49,25 @@ jobs:
       WOLFARI_QA_OUTSIDER_EMAIL: ${{ secrets.QA_OUTSIDER_EMAIL }}
       WOLFARI_QA_OUTSIDER_PASSWORD: ${{ secrets.QA_OUTSIDER_PASSWORD }}
     steps:
+      - name: Validate live TEST configuration
+        shell: bash
+        run: |
+          missing=()
+          for name in QA_TEST_DATA_ONLY QA_WEB_URL QA_ALLOW_ORIGIN \
+            QA_OWNER_EMAIL QA_OWNER_PASSWORD QA_OUTSIDER_EMAIL QA_OUTSIDER_PASSWORD; do
+            key="WOLFARI_${name}"
+            if [[ -z "${!key}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "::error::Configure these variables or secrets in the wolfari-test environment: ${missing[*]}"
+            exit 1
+          fi
+          if [[ "$WOLFARI_QA_TEST_DATA_ONLY" != 'yes' ]]; then
+            echo "::error::QA_TEST_DATA_ONLY must be set to yes in the wolfari-test environment."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -56,6 +78,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: PR smoke on Chromium, full manually on all projects
+        id: srs
         env:
           SUITE: ${{ inputs.suite || 'smoke' }}
         run: |
@@ -65,7 +88,7 @@ jobs:
             node scripts/qa-run.mjs full
           fi
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && (steps.srs.outcome == 'success' || steps.srs.outcome == 'failure')
         with:
           name: BaoCaoKiemThu-${{ github.run_id }}-${{ github.run_attempt }}
           path: BaoCaoKiemThu/
