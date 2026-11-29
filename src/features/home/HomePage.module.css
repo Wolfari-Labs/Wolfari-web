@@ -167,7 +167,7 @@
   right: -40px;
   width: 170px;
   height: 140px;
-  object-fit: cover;
+  object-fit: contain;
 }
 .featuredTrip {
   position: absolute;
@@ -506,7 +506,7 @@
 .ctaMascot {
   width: 130px;
   height: 148px;
-  object-fit: cover;
+  object-fit: contain;
   flex-shrink: 0;
 }
 .ctaCopy {

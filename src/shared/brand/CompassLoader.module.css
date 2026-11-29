@@ -1,0 +1,44 @@
+.loader {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.loader svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.needle {
+  animation: hunt 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+@keyframes hunt {
+  0% {
+    transform: rotate(0deg);
+  }
+
+  31% {
+    transform: rotate(230deg);
+  }
+
+  50% {
+    transform: rotate(170deg);
+  }
+
+  78% {
+    transform: rotate(392deg);
+  }
+
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .needle {
+    animation: none;
+  }
+}

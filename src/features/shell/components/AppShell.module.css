@@ -116,7 +116,8 @@
   height: max(100%, 44px);
   transform: translate(-50%, -50%);
 }
-.headerNav img {
+.headerNav img,
+.headerNav svg {
   display: block;
   flex-shrink: 0;
 }
@@ -338,7 +339,9 @@
   font: 700 15px/normal var(--v2-font);
 }
 .sidebar nav img,
-.collapsed nav img {
+.collapsed nav img,
+.sidebar nav svg,
+.collapsed nav svg {
   display: block;
   flex-shrink: 0;
 }
@@ -380,7 +383,10 @@
 .mascotCard img {
   width: 96px;
   height: 80px;
-  object-fit: cover;
+  object-fit: contain;
+  object-position: left bottom;
+  /* New Wolfi keeps the old gentle bob (identity board "Wolfi mới ở mọi màn"). */
+  animation: mascot-float 1.7s ease-in-out infinite alternate;
 }
 .mascotCard p {
   margin: 0;
@@ -707,5 +713,19 @@
   }
   .mobileMenuButton {
     padding-inline: 10px;
+  }
+}
+
+@keyframes mascot-float {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascotCard img {
+    animation: none;
   }
 }

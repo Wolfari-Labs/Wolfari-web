@@ -58,6 +58,7 @@ import {
   Archive,
   Download,
 } from 'lucide-react';
+import { WolfariIcon, type WolfariIconName } from '../brand/WolfariIcon';
 const icons = {
   home: House,
   map: MapPin,
@@ -125,6 +126,39 @@ const icons = {
   download: Download,
 };
 export type IconName = keyof typeof icons;
+
+/** Names drawn with the Wolfari icon set; the rest keep their line glyph until the set grows. */
+const wolfari: Partial<Record<IconName, [WolfariIconName, (90 | 180 | 270)?]>> = {
+  map: ['pin'],
+  plan: ['calendar'],
+  members: ['users'],
+  fund: ['wallet'],
+  price: ['plane'],
+  settings: ['gear'],
+  dress: ['shirt'],
+  packing: ['bag'],
+  bell: ['bell'],
+  close: ['close'],
+  chevron: ['chevron', 90],
+  plus: ['plus'],
+  search: ['search'],
+  check: ['check'],
+  edit: ['edit'],
+  user: ['user'],
+  compass: ['compass'],
+  mapFolded: ['map'],
+  calendar: ['calendar'],
+  luggage: ['trip'],
+  chevronRight: ['chevron'],
+  chevronLeft: ['back'],
+  lock: ['lock'],
+  handover: ['swap'],
+  mail: ['mail'],
+  clock: ['clock'],
+  fileText: ['file'],
+  archive: ['archive'],
+};
+
 export function Icon({
   name,
   size = 20,
@@ -136,6 +170,8 @@ export function Icon({
   className?: string;
   strokeWidth?: number;
 }) {
+  const art = wolfari[name];
+  if (art) return <WolfariIcon name={art[0]} rotate={art[1]} size={size} className={className} />;
   const Component = icons[name];
   return (
     <Component

@@ -10,11 +10,12 @@ import {
 import { Link, NavLink } from 'react-router';
 import { paths } from '../../../app/route-paths';
 import type { AdminSection, ShellSection, ShellSnapshot } from '../model/shell';
-import mascot from '../../../shared/assets/v2/mascot-waving.png';
+import mascot from '../../../shared/assets/wolfi/wolfi-wave.webp';
 import { BrandWordmark } from '../../../shared/components/BrandWordmark';
 import styles from './AppShell.module.css';
 import { Icon as UiIcon } from '../../../shared/components/Icon';
 import { FigmaTopIcon, FigmaTripIcon } from '../../../shared/components/FigmaNavigationIcon';
+import { WolfariLogo } from '../../../shared/brand/WolfariLogo';
 import expandIcon from '../../../shared/assets/figma/shell/26153.svg';
 import { Avatar } from '../../../shared/components/Avatar';
 import { useAnimate } from 'motion/react-mini';
@@ -324,7 +325,7 @@ export function AppShell({
       }
     >
       <Link to={paths.home} aria-label="Wolfari · Trang chủ" className={styles.logo}>
-        <BrandWordmark />
+        {guest ? <WolfariLogo /> : <BrandWordmark />}
       </Link>
       <nav aria-label="Điều hướng chính" className={styles.headerNav}>
         <Link to={paths.home} aria-current={!guest && home ? 'page' : undefined}>
@@ -393,7 +394,7 @@ export function AppShell({
         {desktopHeader}
         <header className={styles.mobileHeader}>
           <Link to={paths.home} className={styles.mobileLogo} aria-label="Wolfari · Trang chủ">
-            <BrandWordmark />
+            {guest ? <WolfariLogo /> : <BrandWordmark />}
           </Link>
           <nav aria-label="Điều hướng tài khoản" className={styles.authMobileNav}>
             <Link to={paths.login} aria-current={currentPath === paths.login ? 'page' : undefined}>
@@ -456,7 +457,7 @@ export function AppShell({
       >
         {adminLayout && mobileMenu}
         <Link to={paths.home} className={styles.mobileLogo} aria-label="Wolfari · Trang chủ">
-          <BrandWordmark />
+          {guest ? <WolfariLogo /> : <BrandWordmark />}
         </Link>
         {viewer ? (
           <div className={styles.mobileAccountActions}>

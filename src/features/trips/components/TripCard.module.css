@@ -241,7 +241,7 @@
   right: -18px;
   width: 118px;
   height: 98px;
-  object-fit: cover;
+  object-fit: contain;
   pointer-events: none;
 }
 .featured .more {

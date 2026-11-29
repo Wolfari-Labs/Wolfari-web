@@ -47,7 +47,7 @@ import { Select } from '../../shared/components/Select';
 import { Alert } from '../../shared/components/Alert';
 import { ContentState } from '../../shared/components/ContentState';
 import { Icon } from '../../shared/components/Icon';
-import mascotReading from '../../shared/assets/v2/mascot-reading-map.png';
+import mascotReading from '../../shared/assets/wolfi/wolfi-map.webp';
 import mountain from '../../shared/assets/figma/eb8f3.svg';
 import meal from '../../shared/assets/figma/41563.svg';
 import beach from '../../shared/assets/figma/e9568.svg';

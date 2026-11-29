@@ -1,20 +1,16 @@
+import wordmark from '../assets/wolfi/wolfari-wordmark.webp';
+import { Spark } from '../brand/BrandMarks';
 import styles from './BrandWordmark.module.css';
 
 /**
- * Figma 865:6673 `v2/Brand/Wordmark`, exposed as one image named "Wolfari". Letters are CSS
- * generated content and the mountain mark, pin and swoosh are backgrounds, so the wordmark scales
- * as one unit and adds no stray visible text to the link that wraps it.
+ * Wolfari wordmark from the Wolfi identity (fox ears on the "W", star on the "i"), exposed as one
+ * image named "Wolfari" so the link that wraps it gets no stray visible text.
  */
 export function BrandWordmark({ className }: { className?: string }) {
   return (
     <span className={`${styles.wordmark} ${className ?? ''}`} role="img" aria-label="Wolfari">
-      <span className={styles.row} aria-hidden="true">
-        <span className={styles.w} />
-        <span className={styles.mark} />
-        <span className={styles.rest} />
-        <span className={styles.pin} />
-      </span>
-      <span className={styles.swoosh} aria-hidden="true" />
+      <img className={styles.word} src={wordmark} alt="" aria-hidden="true" />
+      <Spark className={styles.star} />
     </span>
   );
 }

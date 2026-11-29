@@ -415,3 +415,11 @@ nothing is saved until "Lưu dress code". Colours are written into the descripti
 contract has no colour field. No weather provider, no new API; this is not the DSS
 recommendation flow (FR-DS03), whose panel stays capability-gated. `dress-suggestions.ts` is
 kept identical in the mobile repo.
+
+- Wolfari identity (user-approved, from the identity artifact "Wolfari — Bộ nhận diện Wolfi"; no
+  Figma node): re-applied on top of the merged web-v2 work (PR #33–#36). The new wordmark and
+  mark+wordmark lockup replace the Figma logo, the favicon and home-screen icon use the identity
+  app icon (`public/brand/`), the Wolfari icon set (`src/shared/brand/`) replaces navigation and
+  in-app line icons including the new invitation status row, Wolfi poses replace the Figma mascot
+  PNGs (wave, map, wink, happy), empty/error states use Wolfi scenes, toasts use `AppToast`, and
+  `index.html` carries the one-time splash (skipped under reduced motion and automation).
