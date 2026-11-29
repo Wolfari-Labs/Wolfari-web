@@ -39,7 +39,9 @@ Không tự khởi động, seed hoặc sửa Backend. Preflight gọi endpoint 
 
 Retries = 0 để giữ lỗi nguyên trạng. Assertions Passed không đồng nghĩa cả yêu cầu Passed. Coverage chỉ ghi FAILED khi có ca thất bại; BLOCKED nếu bị chặn môi trường; SPEC_BLOCKED cho tiêu chí chưa chốt; còn lại NOT RUN cho nghiệm thu toàn bộ yêu cầu. SKIPPED được báo riêng, không quy đổi Passed. Runner trả exit khác 0 khi có blocked/skipped/not-run/spec-blocked, lỗi toàn cục hoặc không có test. Full nghĩa là toàn bộ **script đã viết**, không phải đầy đủ SRS.
 
-Trace/video/screenshot có thể chứa dữ liệu và credential TEST. Không sử dụng tài khoản thật; artifact chỉ truy cập trong repo/CI được kiểm soát, thời hạn 7 ngày. Chưa có cơ chế scrub trace bảo đảm an toàn để công khai; không publish Pages. CI cần protected environment `wolfari-test` với approval trước khi cấp secret cho PR; fork PR chỉ chạy foundation. CI file mới chưa được thực thi trên GitHub.
+Trace/video/screenshot có thể chứa dữ liệu và credential TEST. Không sử dụng tài khoản thật; artifact chỉ truy cập trong repo/CI được kiểm soát, thời hạn 7 ngày. Chưa có cơ chế scrub trace bảo đảm an toàn để công khai; không publish Pages.
+
+Trong GitHub Actions, cấu hình protected environment `wolfari-test` với approval. Đặt các biến `QA_TEST_DATA_ONLY=yes`, `QA_WEB_URL`, `QA_ALLOW_ORIGIN` và các secret `QA_OWNER_EMAIL`, `QA_OWNER_PASSWORD`, `QA_OUTSIDER_EMAIL`, `QA_OUTSIDER_PASSWORD` trong environment này. Sau khi chuẩn bị xong TEST, đặt biến Actions cấp repository `QA_REAL_WEB_ON_PR=true` để chạy smoke trên PR cùng repo. Khi chưa bật, hoặc với PR từ fork, chỉ chạy `foundation` và GitHub ghi nhận `real-web` là Skipped. Chạy thủ công bằng `workflow_dispatch` để chọn smoke hoặc full. Nếu thiếu cấu hình TEST, job dừng trước khi cài trình duyệt và báo tên biến hoặc secret còn thiếu.
 
 ## Khoảng trống cần tiếp tục
 
