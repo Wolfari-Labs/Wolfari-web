@@ -20,6 +20,7 @@ const routers: ReturnType<typeof createMemoryRouter>[] = [];
 afterEach(() => {
   routers.splice(0).forEach((router) => router.dispose());
   window.sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 function mount(
@@ -64,14 +65,15 @@ function mount(
 
 describe('new trip workspace routes', () => {
   it('validates, sends only the verified core intent and preserves the draft when unavailable', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T17:00:00Z'));
     const { createTrip } = mount('/trips/new', <CreateTripPage />);
     await screen.findByRole('heading', { name: 'Tạo chuyến đi mới', level: 1 });
     await userEvent.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     expect((await screen.findAllByText('Vui lòng nhập tên chuyến đi.')).length).toBeGreaterThan(0);
     await userEvent.type(screen.getByLabelText('Tên chuyến đi'), 'Miền Trung');
     await userEvent.type(screen.getByLabelText('Điểm đến chính'), 'Đà Nẵng');
-    await userEvent.type(screen.getByLabelText('Ngày đi'), '2026-10-20');
-    await userEvent.type(screen.getByLabelText('Ngày về'), '2026-10-20');
+    await userEvent.type(screen.getByLabelText('Ngày đi'), '20102026');
+    await userEvent.type(screen.getByLabelText('Ngày về'), '20102026');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     expect(await screen.findByText(/Dịch vụ tạo chuyến đi hiện chưa khả dụng/)).toBeInTheDocument();
     expect(createTrip).toHaveBeenCalledOnce();
@@ -86,6 +88,7 @@ describe('new trip workspace routes', () => {
   });
 
   it('shows the Figma success dialog only after the repository confirms creation', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T17:00:00Z'));
     const repository = createFixtureTripRepository();
     vi.spyOn(repository, 'createTrip').mockResolvedValue({
       status: 'created',
@@ -95,8 +98,8 @@ describe('new trip workspace routes', () => {
     mount('/trips/new', <CreateTripPage />, {}, repository);
     await userEvent.type(await screen.findByLabelText('Tên chuyến đi'), 'Miền Trung');
     await userEvent.type(screen.getByLabelText('Điểm đến chính'), 'Đà Nẵng');
-    await userEvent.type(screen.getByLabelText('Ngày đi'), '2026-10-20');
-    await userEvent.type(screen.getByLabelText('Ngày về'), '2026-10-20');
+    await userEvent.type(screen.getByLabelText('Ngày đi'), '20102026');
+    await userEvent.type(screen.getByLabelText('Ngày về'), '20102026');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     const dialog = await screen.findByRole('dialog', { name: 'Chuyến đi đã sẵn sàng' });
     expect(within(dialog).getByRole('link', { name: /Mở chuyến đi/ })).toHaveAttribute(

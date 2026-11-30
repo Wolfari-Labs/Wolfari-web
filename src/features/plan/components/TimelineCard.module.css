@@ -132,22 +132,21 @@
 }
 @container itinerary (max-width: 560px) {
   .card {
-    flex-wrap: wrap;
     gap: 8px;
   }
-  .media {
+  .schedule {
+    max-width: 35%;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .media,
+  .typeIcon {
     display: none;
-  }
-  .body {
-    flex-basis: 100%;
-    order: 5;
-    padding-inline: 6px;
-  }
-  .actions {
-    margin-left: auto;
   }
   .copy h3,
   .copy p {
+    overflow: visible;
     white-space: normal;
     overflow-wrap: anywhere;
   }

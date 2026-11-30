@@ -184,6 +184,16 @@ export function createGatewayFundRepository(
                 (v) => d.list(d.object(v).items, (item) => decodeHandover(item, fundId)),
                 signal,
               ),
+            handover: (id: string, fundId: string, signal?: AbortSignal) =>
+              read(
+                '/api/v1/holder-handovers/' + d.uuid(id),
+                (value) => {
+                  const row = decodeHandover(value, fundId);
+                  d.scope(row.id, id);
+                  return row;
+                },
+                signal,
+              ),
             bankTransfers: (fundId: string, signal?: AbortSignal) =>
               read(
                 root(fundId) + '/bank-transfers',
@@ -191,18 +201,17 @@ export function createGatewayFundRepository(
                   const items = d.list(d.object(v).items, (item) =>
                     decodeBankTransfer(item, fundId),
                   );
-                  if (items.length > 100 || new Set(items.map((item) => item.id)).size !== items.length)
+                  if (
+                    items.length > 100 ||
+                    new Set(items.map((item) => item.id)).size !== items.length
+                  )
                     throw Error('Invalid bank transfer list');
                   return items;
                 },
                 signal,
               ),
             closureReadiness: (fundId: string, signal?: AbortSignal) =>
-              read(
-                root(fundId) + '/closure-readiness',
-                decodeClosureReadiness,
-                signal,
-              ),
+              read(root(fundId) + '/closure-readiness', decodeClosureReadiness, signal),
             banks: (signal?: AbortSignal) =>
               read('/api/v1/finance/banks', (v) => d.list(d.object(v).items, decodeBank), signal),
             // Upload has no idempotency contract: a retry may stage another temporary file, which

@@ -1,3 +1,4 @@
+import { openFinanceRowActions } from '../helpers/finance-row-actions.ts';
 import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -78,7 +79,7 @@ async function confirmForm(page, label) {
   const dialog = page.getByRole('form', { name: label, exact: true });
   await dialog.getByRole('button', { name: 'Xác nhận · ' + label, exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Kết quả thao tác', exact: true })).toHaveCount(0);
 }
 async function financeNotification(page, tripId, title) {
   await page
@@ -109,7 +110,8 @@ async function financeNotification(page, tripId, title) {
 async function linkInvite(owner, tripId) {
   await owner.goto(`/trips/${tripId}/members`);
   await owner.getByRole('button', { name: 'Lời mời', exact: true }).click();
-  await owner.getByLabel('Loại lời mời').selectOption('LINK');
+  await owner.getByRole('combobox', { name: 'Loại lời mời' }).click();
+  await owner.getByRole('option', { name: 'Bằng liên kết', exact: true }).click();
   await owner.getByRole('button', { name: 'Tạo liên kết', exact: true }).click();
   const region = owner.getByRole('region', { name: 'Liên kết một lần' });
   await expect(region).toBeVisible();
@@ -141,8 +143,12 @@ async function setEditors(owner, tripId, names) {
     })
     .check();
   for (const name of names) await owner.getByRole('checkbox', { name, exact: true }).check();
+  const saved = owner.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().endsWith('/plan-policy'),
+  );
   await owner.getByRole('button', { name: 'Lưu quyền', exact: true }).click();
-  await expect(owner.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  expect((await saved).ok()).toBe(true);
 }
 async function control(action, target) {
   const r = await fetch(manifest.controlUrl + '/' + action + '/' + target, {
@@ -527,10 +533,11 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await setup.getByLabel('Tên người nhận TEST').fill('HOLDER TEST');
       await confirmForm(owner, 'Bật quỹ TEST');
       await fund(holder, tripId);
+      await openFinanceRowActions(holder.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await holder.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(holder, 'Xác nhận đích nhận');
       await owner.reload();
-      await owner.getByRole('button', { name: 'Tạo đợt thu', exact: true }).click();
+      await owner.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }).click();
       const req = owner.getByRole('form', { name: 'Tạo đợt thu', exact: true });
       await req.getByLabel('Tên đợt thu').fill('Đợt thu demo1');
       await req.getByLabel('Ghi chú đợt thu').fill('TEST không chuyển tiền thật');
@@ -702,7 +709,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(holder.getByText(/Chưa xác nhận được kết quả/)).toBeVisible();
       await holder.reload();
       await holder.getByRole('button', { name: 'Kiểm tra lại kết quả', exact: true }).click();
-      await expect(holder.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(holder.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       await holder.unroute('**/api/v1/contributions/*/confirm-received');
       await fund(member, tripId);
       await member.getByRole('button', { name: 'Báo đã chuyển TEST', exact: true }).click();
@@ -718,7 +725,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(
         member.getByRole('form', { name: 'Báo đã chuyển TEST', exact: true }),
       ).toHaveCount(0);
-      await expect(member.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(member.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       member.off('request', reportListener);
       expect(reportWrites, 'double click sends only one report command').toBe(1);
       await holder.reload();
@@ -799,15 +806,17 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await member.getByRole('button', { name: 'Rời chuyến đi', exact: true }).click();
       await member.getByLabel('Lý do rời/xóa').fill('TEST leave after confirmation');
       await member.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
-      await expect(member.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(member.getByRole('link', { name: 'Về danh sách chuyến đi' })).toBeVisible();
       await owner.reload();
-      await owner.getByRole('button', { name: 'Xóa thành viên · Editor C', exact: true }).click();
+      const editorActions = owner.getByRole('button', {
+        name: 'Thao tác thành viên · Editor C',
+        exact: true,
+      });
+      await editorActions.click();
+      await owner.getByRole('menuitem', { name: 'Xóa thành viên', exact: true }).click();
       await owner.getByLabel('Lý do rời/xóa').fill('TEST rejoin');
       await owner.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
-      await expect(owner.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
-      await expect(
-        owner.getByRole('button', { name: 'Xóa thành viên · Editor C', exact: true }),
-      ).toHaveCount(0);
+      await expect(editorActions).toHaveCount(0);
       await accept(editor, await linkInvite(owner, tripId), tripId);
       await editor.goto(`/trips/${tripId}/plan`);
       await expect(editor.locator('[data-region="trip-hero"]')).toHaveCount(1);
@@ -934,7 +943,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       });
       const poolTrigger = owner.getByRole('button', { name: 'Thêm hoạt động', exact: true });
       await poolTrigger.click();
-      await expect(owner.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeVisible();
+      await expect(
+        owner.getByRole('heading', { name: 'Chưa xếp lịch', exact: true }),
+      ).toBeVisible();
       await expect(owner.getByRole('dialog', { name: 'Thêm hoạt động', exact: true })).toHaveCount(
         0,
       );
@@ -968,10 +979,12 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await setup.getByLabel('Tên người nhận TEST').fill('SELF HOLDER TEST');
       await confirmForm(outsider, 'Bật quỹ TEST');
       await expect(
-        outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }),
+        outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }),
       ).toBeDisabled();
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(outsider, 'Xác nhận đích nhận');
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Sửa đích nhận', exact: true }).click();
       await outsider
         .getByRole('form', { name: 'Sửa đích nhận TEST', exact: true })
@@ -979,8 +992,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
         .fill('SELF HOLDER TEST V2');
       await confirmForm(outsider, 'Sửa đích nhận TEST');
       await expect(
-        outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }),
+        outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }),
       ).toBeDisabled();
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(outsider, 'Xác nhận đích nhận');
       await outsider.getByRole('button', { name: 'Sửa ngân sách', exact: true }).click();
@@ -1004,12 +1018,17 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(outsider.getByText(/Chưa xác nhận được kết quả/)).toBeVisible();
       await outsider.reload();
       await outsider.getByRole('button', { name: 'Gửi lại đúng yêu cầu', exact: true }).click();
-      await expect(outsider.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(
+        outsider.getByRole('region', { name: 'Tổng quan quỹ' }).getByText('1.000.000 ₫', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(outsider.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       expect(budgetAttempts).toHaveLength(2);
       expect(budgetAttempts[1]).toEqual(budgetAttempts[0]);
       await outsider.unroute('**/api/v1/funds/*/budget');
       for (const action of ['Miễn khoản đóng', 'Hủy khoản đóng']) {
-        await outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }).click();
+        await outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }).click();
         await outsider
           .getByRole('form', { name: 'Tạo đợt thu', exact: true })
           .getByLabel('Tên đợt thu')

@@ -54,7 +54,6 @@ import beach from '../../shared/assets/figma/e9568.svg';
 import walk from '../../shared/assets/figma/9c64a.svg';
 import { PlanMetrics } from './components/PlanMetrics';
 import { PlanDayMap } from './components/PlanDayMap';
-import daySun from '../../shared/assets/figma/trips-plan/day-sun.svg';
 import dragIcon from '../../shared/assets/figma/56e25.svg';
 import moreIcon from '../../shared/assets/figma/ca9fb.svg';
 import searchIcon from '../../shared/assets/figma/ce7fc.svg';
@@ -276,6 +275,7 @@ function TimelineList({
   dragEnabled,
   onEdit,
   dnd,
+  groupLabel,
 }: {
   items: readonly PlanDraftActivity[];
   day: string;
@@ -284,25 +284,28 @@ function TimelineList({
   dragEnabled: boolean;
   onEdit: (activity: PlanDraftActivity, trigger: HTMLButtonElement) => void;
   dnd: PreviewDndControls;
+  groupLabel?: string;
 }) {
   const endDrop = useDroppable<DropData>({
     id: `drop:day:${day}`,
     data: { container: 'DAY', index: items.length, label: 'cuối lịch trình' },
     disabled: !dragEnabled,
   });
+  const intent = dnd.intent?.day === day ? dnd.intent : null;
 
   return (
     <ol
       ref={(element) => {
         endDrop.ref(element);
-        dnd.registerList('DAY', element);
+        dnd.registerList(day, dragEnabled ? element : null);
       }}
       className={styles.timelineViewport}
       data-draft-list="DAY"
+      data-draft-day={day}
       data-empty={!items.length || undefined}
-      data-insertion-slot={dnd.intent?.container === 'DAY' ? dnd.intent.index : undefined}
-      tabIndex={0}
-      aria-label="Các hoạt động trong ngày"
+      data-insertion-slot={intent?.index}
+      tabIndex={groupLabel ? undefined : 0}
+      aria-label={groupLabel ? `Hoạt động ${groupLabel}` : 'Các hoạt động trong ngày'}
     >
       {items.map((activity, index) => {
         const props: TimelineActivityProps = {
@@ -320,21 +323,20 @@ function TimelineList({
         );
       })}
       {!items.length && (
-        <li
-          className={styles.emptyDrop}
-          data-drop-active={dnd.intent?.container === 'DAY' || undefined}
-        >
-          <h3>Chưa có nội dung</h3>
+        <li className={styles.emptyDrop} data-drop-active={!!intent || undefined}>
+          <h3>
+            {groupLabel && !dragEnabled ? 'Chưa có hoạt động trong nhóm này.' : 'Chưa có nội dung'}
+          </h3>
           {dragEnabled && <p>Kéo hoạt động vào đây để thêm vào ngày này.</p>}
         </li>
       )}
       {items.length > 0 && dragEnabled && (
         <li
           className={styles.endDrop}
-          data-drop-active={(dnd.intent?.container === 'DAY' && !dnd.intent.beforeId) || undefined}
-        >
-          Thả ở đây để xếp cuối ngày
-        </li>
+          data-draft-drop-end
+          data-drop-active={(intent && !intent.beforeId) || undefined}
+          aria-hidden="true"
+        />
       )}
     </ol>
   );
@@ -447,7 +449,7 @@ function ActivityPool({
   return (
     <section className={styles.pool} aria-labelledby="activity-pool-title">
       <header className={styles.poolHeader}>
-        <h2 id="activity-pool-title">Đã chọn · Chưa xếp lịch</h2>
+        <h2 id="activity-pool-title">Chưa xếp lịch</h2>
         <span className={styles.poolCount}>{items.length} hoạt động</span>
         <button
           ref={closeRef}
@@ -478,7 +480,7 @@ function ActivityPool({
       <ul
         ref={(element) => {
           poolDrop.ref(element);
-          dnd.registerList('POOL', element);
+          dnd.registerList(null, canEdit ? element : null);
         }}
         className={styles.poolList}
         data-draft-list="POOL"
@@ -673,6 +675,8 @@ function PlannerWorkspace({
   onClose,
   onEdit,
   dnd,
+  overview,
+  days,
 }: {
   trip: TripDetailViewModel;
   plan: PlanViewModel;
@@ -687,6 +691,8 @@ function PlannerWorkspace({
   onClose: () => void;
   onEdit: (activity: PlanDraftActivity, trigger: HTMLButtonElement) => void;
   dnd: PreviewDndControls;
+  overview: ReactNode;
+  days: readonly string[];
 }) {
   const timeline = (
     <section
@@ -694,7 +700,9 @@ function PlannerWorkspace({
       aria-labelledby={compact ? 'planner-day-title' : 'plan-day-title'}
     >
       <div className={styles.toolbar}>
-        <h2 id={compact ? 'planner-day-title' : 'plan-day-title'}>{dayHeading(day)}</h2>
+        <h2 id={compact ? 'planner-day-title' : 'plan-day-title'}>
+          {day === 'ALL' ? 'Lịch trình chung' : dayHeading(day)}
+        </h2>
         <span className={styles.progress}>
           {items.filter((a) => a.status === 'COMPLETED').length}/{items.length} hoàn thành
         </span>
@@ -714,15 +722,34 @@ function PlannerWorkspace({
           Thêm hoạt động
         </Button>
       </div>
-      <TimelineList
-        items={items}
-        day={day}
-        timezone={trip.timezone}
-        canEdit={plan.permissions.canEdit}
-        dragEnabled={plan.permissions.canEdit}
-        onEdit={onEdit}
-        dnd={dnd}
-      />
+      {day === 'ALL' && compact && plan.permissions.canEdit && (
+        <div className={styles.dayDropTargets}>
+          <p>Thả hoạt động để xếp cuối ngày</p>
+          <ul>
+            {days.map((date, index) => (
+              <li
+                key={date}
+                ref={(element) => dnd.registerDay(date, element)}
+                data-draft-day-shortcut={date}
+                data-drop-active={(dnd.intent?.day === date && !dnd.intent.beforeId) || undefined}
+              >
+                Ngày {index + 1} · {date.slice(8)}/{date.slice(5, 7)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {overview ?? (
+        <TimelineList
+          items={items}
+          day={day}
+          timezone={trip.timezone}
+          canEdit={plan.permissions.canEdit}
+          dragEnabled={plan.permissions.canEdit}
+          onEdit={onEdit}
+          dnd={dnd}
+        />
+      )}
     </section>
   );
   const pool = (
@@ -799,9 +826,7 @@ export function PlanView({
       : selectedDay && days.includes(selectedDay)
         ? selectedDay
         : days[0]!;
-  const targetDay = day === 'ALL' ? days[0]! : day;
-  const items = draftActivitiesForDay(activities, targetDay);
-  const visibleItems = day === 'ALL' ? activities : items;
+  const items = day === 'ALL' ? activities : draftActivitiesForDay(activities, day);
   const allPoolItems = unscheduledDraftActivities(activities);
   const outsideDays = [
     ...new Set(
@@ -828,7 +853,7 @@ export function PlanView({
   const [mapVisible, setMapVisible] = useState(true);
   const dnd = usePreviewDnd({
     activities,
-    day: targetDay,
+    days: day === 'ALL' ? days : [day],
     canEdit: plan.permissions.canEdit,
     plannerOpen,
     openPlanner: onPlannerOpen,
@@ -873,10 +898,48 @@ export function PlanView({
     editReturnFocus.current = trigger;
     setEditing(activity);
   };
-  const openPlanner = () => {
-    if (day === 'ALL') onDayChange(targetDay);
-    onPlannerOpen();
-  };
+  const overview = day === 'ALL' && (
+    <div className={styles.allDays} role="region" tabIndex={0} aria-label="Hoạt động theo ngày">
+      {overviewGroups.map((group) => {
+        if (group.key === 'POOL' && plannerOpen) return null;
+        return (
+          <section key={group.key}>
+            <h3>{group.label}</h3>
+            {days.includes(group.key) && plannerOpen ? (
+              <TimelineList
+                items={group.items}
+                day={group.key}
+                groupLabel={group.label}
+                timezone={trip.timezone}
+                canEdit={plan.permissions.canEdit}
+                dragEnabled={plan.permissions.canEdit}
+                onEdit={beginEdit}
+                dnd={dnd}
+              />
+            ) : (
+              <ol className={styles.overviewList} aria-label={`Hoạt động ${group.label}`}>
+                {group.items.length ? (
+                  group.items.map((activity, index) => (
+                    <TimelineActivityRow
+                      key={activity.id}
+                      activity={activity}
+                      index={index}
+                      timezone={trip.timezone}
+                      canEdit={plan.permissions.canEdit}
+                      onEdit={(trigger) => beginEdit(activity, trigger)}
+                      dnd={dnd}
+                    />
+                  ))
+                ) : (
+                  <li className={styles.emptyDrop}>Chưa có hoạt động trong nhóm này.</li>
+                )}
+              </ol>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
   return (
     <>
       {storageStatus === 'memory' && (
@@ -896,16 +959,7 @@ export function PlanView({
             >
               Ngày {index + 1}
               <small>
-                <span>
-                  {date.slice(8, 10)}/{date.slice(5, 7)}
-                </span>
-                <span
-                  className={styles.dayWeather}
-                  title="Chưa có dữ liệu thời tiết"
-                  aria-label="Thời tiết chưa có dữ liệu"
-                >
-                  <img src={daySun} alt="" />—
-                </span>
+                {date.slice(8, 10)}/{date.slice(5, 7)}
               </small>
             </button>
           ))}
@@ -927,10 +981,7 @@ export function PlanView({
             type="button"
             className={styles.allDaysButton}
             aria-pressed={day === 'ALL'}
-            onClick={() => {
-              if (plannerOpen) onPlannerClose();
-              onDayChange('ALL');
-            }}
+            onClick={() => onDayChange('ALL')}
           >
             Tất cả
           </button>
@@ -972,8 +1023,7 @@ export function PlanView({
               <div className={styles.toolbar}>
                 <h2 id="plan-day-title">{day === 'ALL' ? 'Lịch trình chung' : dayHeading(day)}</h2>
                 <span className={styles.progress}>
-                  {visibleItems.filter((a) => a.status === 'COMPLETED').length}/
-                  {visibleItems.length} hoàn thành
+                  {items.filter((a) => a.status === 'COMPLETED').length}/{items.length} hoàn thành
                 </span>
                 <Button
                   ref={mapButtonRef}
@@ -993,37 +1043,12 @@ export function PlanView({
                 <Button
                   ref={addButtonRef}
                   icon={<Icon name="plus" size={18} />}
-                  onClick={openPlanner}
+                  onClick={onPlannerOpen}
                 >
                   Thêm hoạt động
                 </Button>
               </div>
-              {day === 'ALL' ? (
-                <div className={styles.allDays}>
-                  {overviewGroups.map((group) => (
-                    <section key={group.key}>
-                      <h3>{group.label}</h3>
-                      <ol className={styles.overviewList} aria-label={`Hoạt động ${group.label}`}>
-                        {group.items.length ? (
-                          group.items.map((activity, index) => (
-                            <TimelineActivityRow
-                              key={activity.id}
-                              activity={activity}
-                              index={index}
-                              timezone={trip.timezone}
-                              canEdit={plan.permissions.canEdit}
-                              onEdit={(trigger) => beginEdit(activity, trigger)}
-                              dnd={dnd}
-                            />
-                          ))
-                        ) : (
-                          <li className={styles.emptyDrop}>Chưa có hoạt động trong nhóm này.</li>
-                        )}
-                      </ol>
-                    </section>
-                  ))}
-                </div>
-              ) : (
+              {overview || (
                 <TimelineList
                   items={items}
                   day={day}
@@ -1053,7 +1078,7 @@ export function PlanView({
           <PlannerWorkspace
             trip={trip}
             plan={plan}
-            day={targetDay}
+            day={day}
             items={items}
             poolItems={poolItems}
             query={query}
@@ -1064,6 +1089,8 @@ export function PlanView({
             onClose={closePlanner}
             onEdit={beginEdit}
             dnd={dnd}
+            overview={overview || null}
+            days={days}
           />
         )}
         <DragOverlay dropAnimation={null}>

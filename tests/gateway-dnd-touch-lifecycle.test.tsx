@@ -52,6 +52,7 @@ function Harness({
     plan: currentPlan,
     timezone: 'UTC',
     day,
+    days: [day],
     canEdit,
     poolOpen: false,
     openPool: () => undefined,

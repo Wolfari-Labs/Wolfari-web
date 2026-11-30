@@ -19,6 +19,38 @@ const placeResult = (name: string) => ({
   },
 });
 
+test('HTTP mock: an unconfigured provider reports the cause without repeating the search', async ({
+  page,
+  gateway,
+}) => {
+  await mockPlan(page, gateway);
+  const requests: string[] = [];
+  await page.route('**/places/search?*', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('q') !== 'Cầu Rồng') return route.fallback();
+    requests.push(params.get('geocode') ?? 'false');
+    return route.fulfill({
+      json: {
+        data: [],
+        meta: {
+          provider: 'GEOAPIFY',
+          status: 'ERROR',
+          stale: false,
+          fetched_at: null,
+          warnings: ['PROVIDER_NOT_CONFIGURED'],
+        },
+      },
+    });
+  });
+  await login(page);
+  await page.goto(`/trips/${tripId}/map`);
+  await page.getByRole('searchbox', { name: 'Tìm địa điểm' }).fill('Cầu Rồng');
+  await expect(
+    page.getByText('Nguồn địa điểm chưa khả dụng vì máy chủ chưa cấu hình Geoapify.'),
+  ).toBeVisible();
+  expect(requests).toEqual(['false']);
+});
+
 test('HTTP mock: live search debounces typing and Enter searches immediately without a duplicate', async ({
   page,
   gateway,
@@ -395,6 +427,10 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
   const geocodeModes: (string | null)[] = [];
   let saves = 0;
   let removals = 0;
+  let allowFirstSave!: () => void;
+  const firstSaveGate = new Promise<void>((resolve) => {
+    allowFirstSave = resolve;
+  });
   await page.route('**/places/search?*', (route) => {
     // Map frame exploration (browser key present) falls back to the fixture default.
     if (isBbox(route)) return route.fallback();
@@ -432,10 +468,11 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
       },
     });
   });
-  await page.route('**/selected-locations', (route) => {
+  await page.route('**/selected-locations', async (route) => {
     expect(route.request().method()).toBe('POST');
     expect(route.request().headers()['idempotency-key']).toBeTruthy();
     saves++;
+    if (saves === 1) await firstSaveGate;
     expect(route.request().postDataJSON()).toEqual({
       selection_token: 'signed-wolfari',
       expected_plan_version: trip.plan_version,
@@ -492,7 +529,7 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
   expect(geocodeModes).toEqual(['false']);
   await row.getByRole('button').first().click();
   const card = page.getByRole('article', { name: 'Đang chọn Chợ Hàn' }).filter({ visible: true });
-  const photo = card.getByRole('img', { name: 'Ảnh minh họa cho Chợ Hàn' });
+  const photo = card.getByRole('img', { name: 'Chưa có ảnh Chợ Hàn' });
   const title = card.getByText('Chợ Hàn', { exact: true });
   const saveLabel = 'Thêm vào danh sách địa điểm đã chọn';
   const removeLabel = 'Bỏ khỏi danh sách địa điểm đã chọn';
@@ -500,7 +537,9 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
   const oldActions = card.getByRole('button', { name: /Thêm vào ngày|Sửa địa điểm|Xóa địa điểm/ });
   const oldCopy = card.getByText('Chọn địa điểm để lưu vào chuyến đi.', { exact: true });
   const cardDescription = card.getByText(description, { exact: true });
+  const searchPanel = page.locator('[data-region="place-panel"]');
   await expect(photo).toBeVisible();
+  await expect(card.locator('[data-place-photo] > img')).toHaveCount(0);
   await expect(title).toBeVisible();
   await expect(cardDescription).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -519,8 +558,17 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
   await toggle.hover();
   await expect(page.getByRole('tooltip')).toHaveText(saveLabel);
   expect(saves).toBe(0);
-  await toggle.click();
+  try {
+    await toggle.click();
+    await expect.poll(() => saves).toBe(1);
+    await expect(searchPanel.getByText('Đang lưu địa điểm…', { exact: true })).toHaveCount(0);
+    await expect(searchPanel.getByRole('button', { name: 'Thử lại cùng thao tác' })).toHaveCount(0);
+  } finally {
+    allowFirstSave();
+  }
   await expect(row.getByRole('checkbox', { name: 'Bỏ chọn Chợ Hàn' })).toBeChecked();
+  await expect(row.getByText('Đã chọn · Chưa xếp', { exact: true })).toBeVisible();
+  await expect(searchPanel.getByText(/^Đã lưu địa điểm\./)).toHaveCount(0);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(cardDescription).toBeVisible();
   await expect(oldActions).toHaveCount(0);
@@ -530,6 +578,8 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
 
   await toggle.click();
   await expect(row.getByRole('checkbox', { name: 'Chọn Chợ Hàn', exact: true })).toBeEnabled();
+  await expect(row.getByText('Chưa chọn', { exact: true })).toBeVisible();
+  await expect(searchPanel.getByText('Đã bỏ địa điểm đã lưu.', { exact: true })).toHaveCount(0);
   expect(removals).toBe(1);
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
@@ -555,7 +605,14 @@ test('HTTP mock: Wolfari map card toggles selection and details can attach the p
   });
   await detail.getByRole('button', { name: 'Quay lại bản đồ' }).click();
   await expect(cardDescription).toBeVisible();
-  await page.getByRole('link', { name: 'Xem lịch trình Ngày 2' }).click();
+  await searchPanel.getByRole('button', { name: 'Trong lịch · 1', exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(searchPanel.getByText('Đã thêm “Chợ Hàn” vào Ngày 2.')).toHaveCount(0);
+  await expect(searchPanel.getByRole('link', { name: 'Xem lịch trình Ngày 2' })).toHaveCount(0);
+  await row.getByRole('button').first().click();
+  const itineraryLink = detail.getByRole('link', { name: 'Xem trong lịch trình' });
+  await expect(itineraryLink).toHaveAttribute('href', `/trips/${tripId}/plan?day=2026-11-02`);
+  await itineraryLink.click();
   await expect(page).toHaveURL(/\/plan\?day=2026-11-02$/);
   await expect(
     page.locator('[data-day-list="2026-11-02"]').getByRole('listitem', { name: 'Chợ Hàn' }),

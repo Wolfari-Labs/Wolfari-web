@@ -1,5 +1,7 @@
 import type { CreateTripIntent } from '../repositories/trip.repository';
 import { createStorageFallback } from '../../../shared/lib/browser-storage';
+import { calendarDate, validCalendarDate } from '../../../shared/lib/calendar';
+import { tripDateInPastError, validTripTimezone } from '../model/trip-metadata';
 
 export const CREATE_TRIP_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const CREATE_TRIP_DRAFT_KEY = 'wolfari:create-trip:v2';
@@ -28,6 +30,77 @@ export interface CreateTripDraftV2 {
 
 export type CreateTripDraftField = 'name' | 'destination' | 'startDate' | 'endDate';
 export type CreateTripErrors = Partial<Record<CreateTripDraftField, string>>;
+export type CreateTripDateField = 'startDate' | 'endDate';
+type CreateTripDates = Pick<CreateTripDraftV2, CreateTripDateField | 'timezone'>;
+const MAX_TRIP_DAYS = 4;
+const DAY_MS = 86_400_000;
+
+function offsetTripDate(day: string, offset: number) {
+  const timestamp = Date.parse(day) + offset * DAY_MS;
+  const bounded = Math.max(Date.parse('0001-01-01'), Math.min(Date.parse('9999-12-31'), timestamp));
+  return new Date(bounded).toISOString().slice(0, 10);
+}
+
+function createTripToday(timezone: string) {
+  return calendarDate(Date.now(), validTripTimezone(timezone) ? timezone : CREATE_TRIP_TIMEZONE);
+}
+
+export function createTripDateBounds({ startDate, endDate, timezone }: CreateTripDates) {
+  const today = createTripToday(timezone);
+  const start = validCalendarDate(startDate) && startDate >= today ? startDate : undefined;
+  const end = validCalendarDate(endDate) && endDate >= today ? endDate : undefined;
+  const earliestStart = end ? offsetTripDate(end, 1 - MAX_TRIP_DAYS) : today;
+  return {
+    today,
+    start: { min: earliestStart > today ? earliestStart : today, max: end },
+    end: { min: start ?? today, max: start ? offsetTripDate(start, MAX_TRIP_DAYS - 1) : undefined },
+  };
+}
+
+function createTripDateRangeError(
+  { startDate, endDate }: CreateTripDates,
+  field: CreateTripDateField,
+) {
+  if (!validCalendarDate(startDate) || !validCalendarDate(endDate)) return;
+  if (endDate < startDate)
+    return field === 'startDate'
+      ? 'Ngày đi không thể sau ngày về.'
+      : 'Ngày về không thể trước ngày đi.';
+  if (endDate > offsetTripDate(startDate, MAX_TRIP_DAYS - 1)) {
+    return `Chuyến đi tối đa ${MAX_TRIP_DAYS} ngày.`;
+  }
+}
+
+export function validateCreateTripDates(
+  dates: CreateTripDates,
+  {
+    required = true,
+    rangeField = 'endDate',
+  }: {
+    required?: boolean;
+    rangeField?: CreateTripDateField;
+  } = {},
+) {
+  const today = createTripToday(dates.timezone);
+  const errors: Partial<Record<CreateTripDateField, string>> = {};
+  const fields = [
+    ['startDate', 'Ngày đi'],
+    ['endDate', 'Ngày về'],
+  ] as const;
+  for (const [field, label] of fields) {
+    const value = dates[field];
+    let error: string | undefined;
+    if (validCalendarDate(value)) error = tripDateInPastError(value, today, label);
+    else if (required)
+      error = value ? 'Ngày không hợp lệ.' : `Vui lòng chọn ${label.toLowerCase()}.`;
+    if (error) errors[field] = error;
+  }
+  if (!errors.startDate && !errors.endDate) {
+    const rangeError = createTripDateRangeError(dates, rangeField);
+    if (rangeError) errors[rangeField] = rangeError;
+  }
+  return errors;
+}
 
 function createClientRequestId() {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -58,12 +131,7 @@ export function validateCreateTripDraft(draft: CreateTripDraftV2): CreateTripErr
   if (!name) errors.name = 'Vui lòng nhập tên chuyến đi.';
   else if (name.length > 200) errors.name = 'Tên chuyến đi không được vượt quá 200 ký tự.';
   if (!draft.destination.trim()) errors.destination = 'Vui lòng chọn điểm đến chính.';
-  if (!draft.startDate) errors.startDate = 'Vui lòng chọn ngày đi.';
-  if (!draft.endDate) errors.endDate = 'Vui lòng chọn ngày về.';
-  if (draft.startDate && draft.endDate && draft.endDate < draft.startDate) {
-    errors.endDate = 'Ngày về không thể trước ngày đi.';
-  }
-  return errors;
+  return { ...errors, ...validateCreateTripDates(draft) };
 }
 
 function addOneDay(date: string) {

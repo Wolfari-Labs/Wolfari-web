@@ -22,7 +22,7 @@ test('Closing map or activity panel expands the itinerary', async ({ page }) => 
   await page.getByRole('button', { name: 'Hiện bản đồ' }).click();
   await expect(map).toBeVisible();
   await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-  const pool = page.getByRole('region', { name: 'Đã chọn · Chưa xếp lịch' });
+  const pool = page.getByRole('region', { name: 'Chưa xếp lịch' });
   await pool.getByRole('button', { name: 'Đóng danh sách hoạt động' }).click();
   await expect(pool).toHaveCount(0);
   await expect(map).toHaveCount(0);
@@ -52,7 +52,7 @@ test('Fixture: shared workspace geometry and Figma itinerary surfaces', async ({
     contentType: 'application/json',
   });
   await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-  const pool = page.getByRole('region', { name: 'Đã chọn · Chưa xếp lịch' });
+  const pool = page.getByRole('region', { name: 'Chưa xếp lịch' });
   await expect(pool).toBeVisible();
   await page.screenshot({ path: info.outputPath('pool.png'), fullPage: true });
   await info.attach('split-geometry', {

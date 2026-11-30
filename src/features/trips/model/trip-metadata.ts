@@ -11,3 +11,11 @@ export function validTripTimezone(value: string): boolean {
     return false;
   }
 }
+
+export function tripDateInPastError(
+  date: string,
+  today: string,
+  label: string,
+): string | undefined {
+  if (date < today) return `${label} không thể là ngày trong quá khứ.`;
+}

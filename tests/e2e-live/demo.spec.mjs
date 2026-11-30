@@ -90,14 +90,19 @@ test('REAL: Owner resends/revokes EMAIL; anonymous LINK login/decline and accept
   await page.getByRole('button', { name: 'Lời mời', exact: true }).click();
   await page.getByLabel('Email người nhận').fill(seed.accounts.outsider.email);
   await page.getByRole('button', { name: 'Gửi lời mời', exact: true }).click();
-  await expect(page.getByText(/Yêu cầu gửi lời mời đã được tiếp nhận/)).toBeVisible();
   const row = page.getByRole('listitem').filter({ hasText: seed.accounts.outsider.email });
+  await expect(row.getByText('Đang chờ phản hồi', { exact: true })).toBeVisible();
+  const resent = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && response.url().endsWith('/resend'),
+  );
   await row.getByRole('button', { name: 'Gửi lại' }).click();
-  await expect(page.getByText(/Yêu cầu gửi lại đã được tiếp nhận/)).toBeVisible();
+  expect((await resent).ok()).toBe(true);
   await row.getByRole('button', { name: 'Thu hồi', exact: true }).click();
   await row.getByRole('button', { name: 'Xác nhận thu hồi' }).click();
-  await expect(page.getByText('Đã thu hồi lời mời.')).toBeVisible();
-  await page.getByLabel('Loại lời mời').selectOption('LINK');
+  await expect(row.getByText('Đã thu hồi', { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Loại lời mời' }).click();
+  await page.getByRole('option', { name: 'Bằng liên kết', exact: true }).click();
   await page.getByRole('button', { name: 'Tạo liên kết' }).click();
   const region = page.getByRole('region', { name: 'Liên kết một lần' });
   await expect(region).toBeVisible();
@@ -192,10 +197,15 @@ test('REAL: invitations, membership projection and plan policy use real services
     await page.goto(path + '/members');
     await expect(page.getByRole('region', { name: 'Danh sách thành viên' }).locator('ul > li')).toHaveCount(2);
     await page.getByRole('button', { name: 'Quyền sửa lịch trình' }).click();
-    await page.getByRole('combobox', { name: 'Ai có thể sửa lịch trình' }).selectOption('ALL_MEMBERS');
+    await page.getByRole('radio', { name: 'Mọi thành viên đang hoạt động' }).check();
+    const saved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' && response.url().endsWith('/plan-policy'),
+    );
     await page.getByRole('button', { name: 'Lưu quyền' }).click();
-    await expect(page.getByText('Đã xác nhận quyền và danh sách Editor từ server.')).toBeVisible();
+    expect((await saved).ok()).toBe(true);
     await memberPage.goto(path + '/plan');
-    await expect(memberPage.getByRole('button', { name: 'Tạo hoạt động trên server' })).toBeEnabled();
+    await memberPage.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
+    await expect(memberPage.getByRole('button', { name: 'Tạo hoạt động thủ công' })).toBeEnabled();
   } finally { await context.close(); }
 });

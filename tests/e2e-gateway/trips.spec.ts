@@ -8,6 +8,7 @@ test('HTTP mock: login, cursor list, detail, create and conflict-safe settings u
   page,
   gateway,
 }) => {
+  await page.clock.setFixedTime(new Date('2026-12-01T00:00:00Z'));
   await page.goto('/login?returnTo=%2Ftrips');
   await page.getByLabel('Email', { exact: true }).fill('trang@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(' password with spaces ');

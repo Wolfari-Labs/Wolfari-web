@@ -9,11 +9,17 @@ import {
   type PreviewContainer,
   type PreviewDropIntent,
 } from '../model/plan-drop-intent';
+import { dayHeading } from '../model/plan-presentation';
+
+interface DayDropIntent extends PreviewDropIntent {
+  readonly day: string | null;
+}
 
 export interface PreviewDndControls {
   readonly draggingId: string | null;
-  readonly intent: PreviewDropIntent | null;
-  registerList: (container: PreviewContainer, element: HTMLElement | null) => void;
+  readonly intent: DayDropIntent | null;
+  registerList: (day: string | null, element: HTMLElement | null) => void;
+  registerDay: (day: string, element: HTMLElement | null) => void;
   onHandleKeyDown: (activityId: string, event: KeyboardEvent<HTMLButtonElement>) => void;
 }
 
@@ -28,7 +34,7 @@ function focusHandle(id: string) {
 /** Preview interaction state only; a drag never opens an editor or calls Gateway commands. */
 export function usePreviewDnd({
   activities,
-  day,
+  days,
   canEdit,
   plannerOpen,
   openPlanner,
@@ -36,20 +42,21 @@ export function usePreviewDnd({
   revealPoolItem,
 }: {
   activities: readonly PlanDraftActivity[];
-  day: string;
+  days: readonly string[];
   canEdit: boolean;
   plannerOpen: boolean;
   openPlanner: () => void;
   onMove: (move: PlanDraftMove) => void;
   revealPoolItem: () => void;
 }) {
-  const lists = useRef(new Map<PreviewContainer, HTMLElement>());
+  const lists = useRef(new Map<string | null, HTMLElement>());
+  const dayTargets = useRef(new Map<string, HTMLElement>());
   const managerRef = useRef<DragDropManager | null>(null);
   const pendingFocus = useRef<string | null>(null);
   const [drag, setDrag] = useState<{
     id: string;
     mode: 'pointer' | 'keyboard';
-    intent: PreviewDropIntent | null;
+    intent: DayDropIntent | null;
   } | null>(null);
   const [announcement, setAnnouncement] = useState('');
 
@@ -60,16 +67,17 @@ export function usePreviewDnd({
     }
   }, [activities, plannerOpen]);
 
-  const finish = (id: string, intent: PreviewDropIntent | null, canceled = false) => {
-    const changed = canEdit && !canceled && intent && !isPreviewDropNoop(activities, day, intent);
+  const finish = (id: string, intent: DayDropIntent | null, canceled = false) => {
+    const changed =
+      canEdit && !canceled && intent && !isPreviewDropNoop(activities, intent.day ?? '', intent);
     if (changed) {
-      if (intent.container === 'POOL') revealPoolItem();
+      if (intent.day === null) revealPoolItem();
       pendingFocus.current = id;
       onMove({
         activityId: id,
         target:
-          intent.container === 'DAY'
-            ? { type: 'DAY', day, index: intent.index }
+          intent.day !== null
+            ? { type: 'DAY', day: intent.day, index: intent.index }
             : { type: 'POOL', index: intent.index },
       });
     }
@@ -96,17 +104,26 @@ export function usePreviewDnd({
     return () => window.removeEventListener('keydown', cancel, true);
   }, [drag]);
 
-  const pointerIntent = (id: string, point: { x: number; y: number }) => {
-    for (const [container, list] of lists.current) {
-      const bounds = list.getBoundingClientRect();
-      if (
-        point.x < bounds.left ||
-        point.x > bounds.right ||
-        point.y < Math.max(0, bounds.top) ||
-        point.y > Math.min(innerHeight, bounds.bottom)
-      )
-        continue;
-      const items = previewContainerItems(activities, day, container);
+  const intentAt = (id: string, day: string | null, index: number): DayDropIntent | null => {
+    const intent = previewDropIntent(
+      activities,
+      day ?? '',
+      id,
+      day === null ? 'POOL' : 'DAY',
+      index,
+    );
+    return intent ? { ...intent, day } : null;
+  };
+
+  const pointerIntent = (id: string, point: { x: number; y: number }): DayDropIntent | null => {
+    const hit = document.elementsFromPoint(point.x, point.y);
+    for (const [day, target] of dayTargets.current) {
+      if (hit.includes(target)) return intentAt(id, day, activities.length);
+    }
+    for (const [day, list] of lists.current) {
+      if (!hit.includes(list)) continue;
+      const container: PreviewContainer = day === null ? 'POOL' : 'DAY';
+      const items = previewContainerItems(activities, day ?? '', container);
       const sourceIndex = items.findIndex((item) => item.id === id);
       // Geometry stays fixed while dragging. Ignore the lifted row and its placeholder.
       const rows = [...list.querySelectorAll<HTMLElement>(':scope > [data-draft-activity]')].filter(
@@ -115,22 +132,18 @@ export function usePreviewDnd({
       // A filtered list may contain only the dragged row. There is no visible
       // boundary to choose in that state, so retain its original slot instead
       // of unexpectedly appending it after hidden rows.
-      if (!rows.length && sourceIndex >= 0)
-        return previewDropIntent(activities, day, id, container, sourceIndex);
-      for (const [rowIndex, row] of rows.entries()) {
+      if (!rows.length && sourceIndex >= 0) return intentAt(id, day, sourceIndex);
+      const beforeIndex = rows.findIndex((row) => {
         const card = row.querySelector<HTMLElement>('[data-timeline-card]') ?? row;
         const rect = card.getBoundingClientRect();
-        if (point.y < rect.top + rect.height / 2) {
-          return previewDropIntentFromBoundary(activities, day, id, container, {
-            beforeId: row.dataset.draftActivity ?? null,
-            afterId: rows[rowIndex - 1]?.dataset.draftActivity ?? null,
-          });
-        }
-      }
-      return previewDropIntentFromBoundary(activities, day, id, container, {
-        beforeId: null,
-        afterId: rows.at(-1)?.dataset.draftActivity ?? null,
+        return point.y < rect.top + rect.height / 2;
       });
+      const intent = previewDropIntentFromBoundary(activities, day ?? '', id, container, {
+        beforeId: rows[beforeIndex]?.dataset.draftActivity ?? null,
+        afterId:
+          (beforeIndex < 0 ? rows.at(-1) : rows[beforeIndex - 1])?.dataset.draftActivity ?? null,
+      });
+      return intent ? { ...intent, day } : null;
     }
     return null;
   };
@@ -171,14 +184,16 @@ export function usePreviewDnd({
     const activity = activities.find((item) => item.id === id);
     if (!activity) return;
     if (!active) {
-      const container = activity.scheduledDate === null ? 'POOL' : 'DAY';
-      const index = previewContainerItems(activities, day, container).findIndex(
-        (item) => item.id === id,
-      );
+      const day = activity.scheduledDate;
+      const index = previewContainerItems(
+        activities,
+        day ?? '',
+        day === null ? 'POOL' : 'DAY',
+      ).findIndex((item) => item.id === id);
       setDrag({
         id,
         mode: 'keyboard',
-        intent: previewDropIntent(activities, day, id, container, index),
+        intent: intentAt(id, day, index),
       });
       setAnnouncement(
         `Đang kéo ${activity.title}. Dùng mũi tên để chọn vị trí, Enter để thả, Escape để hủy.`,
@@ -194,31 +209,30 @@ export function usePreviewDnd({
       return;
     }
     if (!active.intent) return;
-    const container =
-      event.key === 'ArrowLeft'
-        ? 'POOL'
-        : event.key === 'ArrowRight'
-          ? 'DAY'
-          : active.intent.container;
-    if (container === 'POOL' && !plannerOpen) {
+    const currentDay = active.intent.day;
+    const dayIndex = currentDay === null ? -1 : days.indexOf(currentDay);
+    let day = currentDay;
+    if (event.key === 'ArrowLeft') day = days[dayIndex - 1] ?? null;
+    if (event.key === 'ArrowRight') day = days[dayIndex + 1] ?? currentDay;
+    if (day === null && !plannerOpen) {
       pendingFocus.current = id;
       openPlanner();
     }
     const index =
-      container !== active.intent.container
+      day !== currentDay
         ? 0
         : active.intent.index + (event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0);
-    const intent = previewDropIntent(activities, day, id, container, index);
+    const intent = intentAt(id, day, index);
     setDrag({ id, mode: 'keyboard', intent });
     setAnnouncement(
-      `Vị trí ${(intent?.index ?? 0) + 1} trong ${container === 'DAY' ? 'ngày đang chọn' : 'giỏ chưa xếp lịch'}. Chưa lưu; Enter để thả.`,
+      `Vị trí ${(intent?.index ?? 0) + 1} trong ${day === null ? 'giỏ chưa xếp lịch' : dayHeading(day)}. Chưa lưu; Enter để thả.`,
     );
     if (intent) {
-      const list = lists.current.get(container);
+      const list = lists.current.get(day);
       const anchor = [...(list?.querySelectorAll<HTMLElement>('[data-draft-activity]') ?? [])].find(
         (row) => row.dataset.draftActivity === (intent.beforeId ?? intent.afterId),
       );
-      anchor?.scrollIntoView?.({ block: 'nearest' });
+      (anchor ?? list)?.scrollIntoView?.({ block: 'nearest' });
     }
   };
 
@@ -226,9 +240,13 @@ export function usePreviewDnd({
     draggingId: drag?.id ?? null,
     intent: drag?.intent ?? null,
     announcement,
-    registerList: (container: PreviewContainer, element: HTMLElement | null) => {
-      if (element) lists.current.set(container, element);
-      else lists.current.delete(container);
+    registerList: (day: string | null, element: HTMLElement | null) => {
+      if (element) lists.current.set(day, element);
+      else lists.current.delete(day);
+    },
+    registerDay: (day: string, element: HTMLElement | null) => {
+      if (element) dayTargets.current.set(day, element);
+      else dayTargets.current.delete(day);
     },
     onHandleKeyDown,
     onDragStart,

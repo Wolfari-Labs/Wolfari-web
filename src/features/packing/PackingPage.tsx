@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext, useParams } from 'react-router';
 import type { RouteContext } from '../../app/route-context';
 import { Button } from '../../shared/components/Button';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { Select } from '../../shared/components/Select';
 import { Icon } from '../../shared/components/Icon';
 import { CapabilityNote } from '../../shared/components/CapabilityNote';
@@ -32,7 +33,6 @@ import { PreparationStatus, PackingCompletion } from '../plan/components/Prepara
 import { activePlan, canTogglePacking } from '../plan/model/preparation';
 import { GatewayPackingEditor } from './components/GatewayPackingEditor';
 import { usePackingMembers } from './use-packing-members';
-import { PreparationSuggestions } from '../plan/components/PreparationSuggestions';
 
 export function PackingPage() {
   const { tripId = '' } = useParams();
@@ -62,7 +62,7 @@ export function PackingPage() {
     createPackingSuggestionCatalog(),
   );
   const [filter, setFilter] = useState<PackingFilter>('ALL');
-  const [category, setCategory] = useState('ALL');
+  const [category, setCategory] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [drawer, setDrawer] = useState<{
     open: boolean;
@@ -83,11 +83,18 @@ export function PackingPage() {
     [data?.plan.packingItems],
   );
   const visibleItems = previewEnabled ? items : gatewayItems;
-  const categoryOptions = previewEnabled
+  const categories = previewEnabled
     ? catalog.categories
     : [...new Set(gatewayItems.map((item) => item.category?.trim() || 'Khác'))].sort((a, b) =>
         a.localeCompare(b, 'vi'),
       );
+  const categoryOptions = [
+    { value: 'all', label: 'Danh mục: Tất cả' },
+    ...(category !== null && !categories.includes(category)
+      ? [...categories, category]
+      : categories
+    ).map((label) => ({ value: `category:${label}`, label })),
+  ];
 
   useEffect(() => {
     if (!data) {
@@ -186,7 +193,12 @@ export function PackingPage() {
         {data && <TripHero trip={data.trip} variant="landscape" />}
         <TripPlanBoundary state={snapshot.state} onRetry={snapshot.retry}>
           {data && !previewEnabled && (
-            <PreparationStatus trip={data.trip} plan={data.plan} refresh={snapshot.retry} />
+            <PreparationStatus
+              trip={data.trip}
+              plan={data.plan}
+              refresh={snapshot.retry}
+              hideSuccess
+            />
           )}
           {!previewEnabled && roster.isError && (
             <p role="status">
@@ -238,28 +250,19 @@ export function PackingPage() {
                 </button>
               </div>
               <div className={styles.categorySelect}>
-                <Select
+                <DropdownSelect
                   label="Danh mục"
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                >
-                  <option value="ALL">Danh mục: Tất cả</option>
-                  {categoryOptions.map((value) => (
-                    <option key={value}>{value}</option>
-                  ))}
-                </Select>
+                  labelHidden
+                  compact
+                  value={category === null ? 'all' : `category:${category}`}
+                  options={categoryOptions}
+                  onValueChange={(value) =>
+                    setCategory(value === 'all' ? null : value.slice('category:'.length))
+                  }
+                />
               </div>
             </div>
             <div className={styles.summaryActions}>
-              {data && !previewEnabled && (
-                <PreparationSuggestions
-                  key={`${tripId}:${viewerUserId}`}
-                  type="PACKING"
-                  trip={data.trip}
-                  plan={data.plan}
-                  refresh={snapshot.retry}
-                />
-              )}
               {canWrite ? (
                 <Button
                   icon={<Icon name="plus" size={18} />}
@@ -507,6 +510,7 @@ export function PackingPage() {
           initial={initial}
           catalog={catalog}
           members={members}
+          trip={data?.trip}
           onDismiss={closeDrawer}
           onSubmit={save}
         />

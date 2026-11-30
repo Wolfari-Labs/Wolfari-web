@@ -57,7 +57,7 @@
 
 .form {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .fieldBox {
@@ -72,6 +72,26 @@
   align-items: center;
   gap: 8px 18px;
   min-height: 44px;
+}
+
+.form .fieldBox {
+  --field-control-height: 44px;
+  --field-control-radius: 10px;
+  --field-textarea-height: 80px;
+  --field-focus-width: 1px;
+  --field-focus-shadow: 0 0 0 2px rgb(92 140 255 / 18%);
+  padding: 6px 12px;
+  border-color: var(--v2-track);
+  border-radius: 12px;
+  background: var(--v2-row);
+}
+
+.form .fieldBox[data-editing='true'] {
+  padding-block: 8px;
+}
+
+.form .displayField {
+  min-height: 36px;
 }
 
 .fieldName {

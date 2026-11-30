@@ -29,7 +29,7 @@ test('Inbox reads from API, survives a later-page error and preferences preserve
   gateway,
 }, testInfo) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  void gateway;
+  const tripName = gateway.trips.find((trip) => trip.id === tripId)!.name;
   let read = false,
     failNext = true,
     preferences = {
@@ -61,10 +61,21 @@ test('Inbox reads from API, survives a later-page error and preferences preserve
       created_at: '2026-10-29T10:00:00Z',
       read_at: read ? '2026-10-29T11:00:00Z' : null,
     };
-    const empty =
-      url.searchParams.has('cursor') || (url.searchParams.get('unread') === 'true' && read);
+    const unreadOnly = url.searchParams.get('unread') === 'true';
+    const empty = url.searchParams.has('cursor') || (unreadOnly && read);
+    const data = empty ? [] : [item];
+    if (!empty && !unreadOnly) {
+      data.push(
+        ...Array.from({ length: 12 }, (_, index) => ({
+          ...item,
+          id: `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+          title: `Cập nhật chuyến đi ${index + 1}`,
+          read_at: '2026-10-29T11:00:00Z',
+        })),
+      );
+    }
     return route.fulfill({
-      json: { data: empty ? [] : [item], meta: { next_cursor: empty ? null : 'opaque+/cursor=' } },
+      json: { data, meta: { next_cursor: empty ? null : 'opaque+/cursor=' } },
     });
   });
   await page.route('**/api/v1/me/notifications/*/read', (route) => {
@@ -99,20 +110,50 @@ test('Inbox reads from API, survives a later-page error and preferences preserve
   await page.getByRole('link', { name: 'Thông báo · Có tin chưa đọc' }).click();
   await expect(page).toHaveURL('/notifications');
   const inbox = page.getByRole('region', { name: 'Danh sách thông báo' });
-  await expect(inbox.getByText('Lịch trình có cập nhật')).toBeVisible();
+  const title = inbox.getByText('Lịch trình có cập nhật', { exact: true });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS('font-weight', '800');
+  const listViewport = inbox.getByRole('region', { name: 'Nội dung thông báo' });
+  const notice = listViewport.getByRole('listitem').filter({ hasText: 'Lịch trình có cập nhật' });
+  const viewTrip = notice.getByRole('link', { name: 'Xem chuyến đi' });
+  await expect(notice.getByText(`Chuyến đi · ${tripName}`, { exact: true })).toBeVisible();
+  await expect(viewTrip).toHaveAttribute('href', `/trips/${tripId}`);
+  const lastItem = listViewport.getByText('Cập nhật chuyến đi 12', { exact: true });
+  const allFilter = inbox.getByRole('button', { name: 'Tất cả', exact: true });
+  for (const viewport of [
+    { width: 1366, height: 768 },
+    { width: 1024, height: 600 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
+      .toBe(true);
+    await expect(lastItem).not.toBeInViewport();
+    await listViewport.press('End');
+    await expect(lastItem).toBeInViewport();
+    await expect(allFilter).toBeInViewport();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    await listViewport.press('Home');
+    await expect(title).toBeInViewport();
+    await expect(viewTrip).toBeInViewport();
+  }
   await page.screenshot({ path: testInfo.outputPath('inbox-desktop.png') });
   await inbox.getByRole('button', { name: 'Tải thêm', exact: true }).click();
   await expect(inbox.getByText('Lịch trình có cập nhật')).toBeVisible();
   await inbox.getByRole('button', { name: 'Thử lại' }).click();
-  await inbox.getByRole('button', { name: 'Đánh dấu đã đọc: Lịch trình có cập nhật' }).click();
-  await expect(
-    inbox.getByRole('button', { name: 'Đánh dấu đã đọc: Lịch trình có cập nhật' }),
-  ).toHaveCount(0);
   await page.setViewportSize({ width: 402, height: 874 });
-  await expect(inbox.getByText('Lịch trình có cập nhật')).toBeVisible();
+  await expect
+    .poll(() => listViewport.evaluate((element) => element.scrollHeight === element.clientHeight))
+    .toBe(true);
   await expect
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     .toBe(true);
+  const markRead = inbox.getByRole('button', { name: 'Đánh dấu đã đọc: Lịch trình có cập nhật' });
+  await markRead.click();
+  await expect(markRead).toHaveCount(0);
+  await expect(title).toBeVisible();
+  await expect(viewTrip).toBeVisible();
+  await expect(title).toHaveCSS('font-weight', '400');
   await page.screenshot({ path: testInfo.outputPath('inbox-web402.png') });
   await page.getByRole('link', { name: 'Mở tùy chọn thông báo' }).click();
   await expect(page).toHaveURL('/profile#notifications');

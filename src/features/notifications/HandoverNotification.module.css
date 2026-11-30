@@ -1,0 +1,70 @@
+.overlay.overlay {
+  width: min(680px, calc(100% - 32px));
+}
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.heading h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.35;
+}
+.heading button {
+  flex-shrink: 0;
+  background: var(--v2-track);
+}
+.tripName {
+  margin: 0 0 16px;
+  color: var(--v2-blue-text);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.status {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--v2-sky);
+  font-weight: 800;
+}
+.details {
+  display: grid;
+  gap: 12px;
+  margin: 20px 0;
+}
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+.details dt {
+  color: var(--v2-sub);
+}
+.details dd {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0;
+}
+.decline {
+  margin-top: 20px;
+}
+.fundLink {
+  display: inline-block;
+  margin-top: 12px;
+  color: var(--v2-blue-text);
+  font-weight: 700;
+}
+@media (max-width: 480px) {
+  .details > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

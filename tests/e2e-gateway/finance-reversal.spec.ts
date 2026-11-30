@@ -1,4 +1,5 @@
 import { test, expect, login } from './gateway-fixture';
+import { openFinanceRowActions } from '../helpers/finance-row-actions';
 const tripId = '11111111-1111-4111-8111-111111111111',
   fundId = '77777777-1111-4111-8111-111111111111',
   contributionId = '22222222-2222-4222-8222-222222222222';
@@ -70,11 +71,14 @@ for (const holder of [true, false])
     await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
     await page.getByRole('button', { name: 'Đợt đóng góp', exact: true }).click();
     const reverse = page.getByRole('button', { name: 'Đảo khoản đóng', exact: true });
+    const row = page.getByTestId('contribution-' + gateway.profile.id);
     if (!holder) {
-      await expect(reverse).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Thao tác / })).toHaveCount(0);
       expect(writes).toBe(0);
       return;
     }
+    await expect(reverse).toHaveCount(0);
+    await openFinanceRowActions(row);
     await reverse.click();
     await page.getByLabel('Lý do đảo khoản đóng').fill('Ghi nhầm khoản đóng');
     await page.getByRole('button', { name: 'Xác nhận · Đảo khoản đóng' }).click();

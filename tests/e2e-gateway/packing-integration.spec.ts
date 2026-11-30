@@ -54,19 +54,45 @@ async function editItem(page: Page) {
   await page.getByRole('menuitem', { name: 'Chỉnh sửa' }).click();
   return page.getByRole('dialog', { name: 'Chỉnh sửa vật dụng' });
 }
+async function chooseAssignee(page: Page, name: string) {
+  await page.getByRole('combobox', { name: 'Người chuẩn bị' }).click();
+  await page.getByRole('option', { name, exact: true }).click();
+}
 test('Packing real contract: create with assignment, reload, edit, complete, unassign, undo and delete', async ({
   page,
   gateway,
 }) => {
-  const { state } = await install(page, gateway);
+  const { state, trip } = await install(page, gateway);
+  trip.end_at = '2026-11-27T00:00:00+07:00';
+  await page.clock.setFixedTime(new Date('2026-11-24T12:00:00Z'));
   await login(page);
   await page.goto(`/trips/${tripId}/packing`);
+  await expect(page.getByRole('button', { name: 'Gợi ý hành lý', exact: true })).toHaveCount(0);
   let dialog = await openAdd(page);
-  await dialog.getByLabel('Người chuẩn bị').selectOption({ label: 'Member Gateway' });
-  await dialog.getByLabel('Hạn chuẩn bị').fill('2026-11-25');
+  await chooseAssignee(page, 'Member Gateway');
+  const dueDate = dialog.getByLabel('Hạn chuẩn bị', { exact: true });
+  await dueDate.fill('23/11/2026');
+  await expect(dialog.getByText('Hạn chuẩn bị không được trước ngày hiện tại.')).toBeVisible();
+  await dueDate.fill('27/11/2026');
+  await expect(
+    dialog.getByText('Hạn chuẩn bị không được sau ngày kết thúc chuyến đi.'),
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: 'Thêm vào danh sách' }).click();
+  expect(state.writes).toHaveLength(0);
+  await dueDate.fill('31/11/2026');
+  await expect(dialog.getByText('Ngày không hợp lệ.')).toBeVisible();
+  await dueDate.click();
+  const calendar = page.getByRole('dialog', { name: 'Lịch chọn hạn chuẩn bị' });
+  await expect(calendar.getByRole('button', { name: '23/11/2026' })).toBeDisabled();
+  await expect(calendar.getByRole('button', { name: '24/11/2026' })).toBeEnabled();
+  await expect(calendar.getByRole('button', { name: '26/11/2026' })).toBeEnabled();
+  await expect(calendar.getByRole('button', { name: '27/11/2026' })).toBeDisabled();
+  await calendar.getByRole('button', { name: '25/11/2026' }).click();
+  await expect(dueDate).toHaveValue('25/11/2026');
   await expect(dialog.getByLabel('Nhắc nhở')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Thêm vào danh sách' }).click();
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Đã lưu thay đổi.', { exact: true })).toHaveCount(0);
   expect(state.writes).toHaveLength(1);
   expect(state.writes[0]!.body.assigned_member_id).toBe(`b${tripId.slice(1)}`);
   expect(state.writes[0]!.body.due_at).toBe('2026-11-25T16:59:00.000Z');
@@ -74,9 +100,10 @@ test('Packing real contract: create with assignment, reload, edit, complete, una
   await expect(page.getByText('Member Gateway')).toBeVisible();
   await page.getByRole('checkbox', { name: 'Hoàn thành Áo mưa', exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Bỏ hoàn thành Áo mưa' })).toBeChecked();
+  await page.clock.setFixedTime(new Date('2026-11-26T12:00:00Z'));
   dialog = await editItem(page);
   await dialog.getByLabel('Số lượng').fill('1.25');
-  await dialog.getByLabel('Người chuẩn bị').selectOption('');
+  await chooseAssignee(page, 'Chưa phân công');
   await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Bỏ hoàn thành Áo mưa' })).toBeChecked();
@@ -145,7 +172,7 @@ test('Packing editor responsive and accessible with backend capability only', as
   await login(page);
   await page.goto(`/trips/${tripId}/packing`);
   const initial = await openAdd(page);
-  await initial.getByLabel('Người chuẩn bị').selectOption({ label: 'Member Gateway' });
+  await chooseAssignee(page, 'Member Gateway');
   await initial.getByLabel('Ghi chú').fill('Chuẩn bị áo mưa dùng chung cho chuyến đi.');
   await initial.getByRole('button', { name: 'Thêm vào danh sách' }).click();
   await expect(initial).toHaveCount(0);

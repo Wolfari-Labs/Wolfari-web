@@ -1,3 +1,4 @@
+import { chooseDropdownOption, openDropdown } from './helpers/select-dropdown';
 import { describe, it, expect, vi } from 'vitest';
 import { cleanup, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -384,12 +385,14 @@ it('keeps fixture policy controls unavailable and gates the real policy tab by a
   const policyTab = await screen.findByRole('button', { name: 'Quyền sửa lịch trình' });
   expect(policyTab).toBeEnabled();
   await userEvent.click(policyTab);
-  expect(screen.getByRole('combobox', { name: 'Ai có thể sửa lịch trình' })).toHaveValue(
-    'SELECTED_MEMBERS',
+  expect(screen.getByRole('combobox', { name: 'Ai có thể sửa lịch trình' })).toHaveTextContent(
+    'Đang áp dụng: thành viên được chọn · chưa thể chỉnh sửa',
   );
+  await openDropdown('Ai có thể sửa lịch trình');
   expect(
     screen.getByRole('option', { name: /thành viên được chọn · chưa thể chỉnh sửa/i }),
-  ).toBeDisabled();
+  ).toHaveAttribute('aria-disabled', 'true');
+  await userEvent.keyboard('{Escape}');
   expect(
     screen.getByText(/Chưa thể xem hoặc chỉnh sửa danh sách thành viên được chọn/),
   ).toBeInTheDocument();
@@ -426,10 +429,7 @@ it('keeps unknown policy writes unresolved and retries the same intent only afte
   });
   mount({ preview: false, trip: { ...base, getTrip, updatePlanPolicy } });
   await userEvent.click(await screen.findByRole('button', { name: 'Quyền sửa lịch trình' }));
-  await userEvent.selectOptions(
-    screen.getByRole('combobox', { name: 'Ai có thể sửa lịch trình' }),
-    'ALL_MEMBERS',
-  );
+  await chooseDropdownOption('Ai có thể sửa lịch trình', 'Mọi thành viên đang hoạt động');
   await userEvent.click(screen.getByRole('button', { name: 'Lưu quyền' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Đang lưu' })).toBeDisabled());
   expect(updatePlanPolicy).toHaveBeenCalledTimes(1);
@@ -444,7 +444,8 @@ it('keeps unknown policy writes unresolved and retries the same intent only afte
   expect(screen.queryByText(/Đã xác nhận quyền mới/)).not.toBeInTheDocument();
   expect(getTrip.mock.calls.length).toBeGreaterThan(1);
   await userEvent.click(screen.getByRole('button', { name: 'Thử lại cùng yêu cầu' }));
-  await screen.findByText('Đã xác nhận quyền mới từ dữ liệu chuyến đi.');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu quyền' })).toBeDisabled());
+  expect(screen.queryByText(/Đã xác nhận quyền mới/)).not.toBeInTheDocument();
   expect(updatePlanPolicy).toHaveBeenCalledTimes(2);
   expect(updatePlanPolicy.mock.calls[1]?.[0]).toMatchObject({
     policy: firstIntent.policy,
@@ -491,14 +492,15 @@ it('retains the policy draft after conflict, refetches revision, and requires an
   mount({ preview: false, trip: { ...base, getTrip, updatePlanPolicy } });
   await userEvent.click(await screen.findByRole('button', { name: 'Quyền sửa lịch trình' }));
   const select = screen.getByRole('combobox', { name: 'Ai có thể sửa lịch trình' });
-  await userEvent.selectOptions(select, 'ALL_MEMBERS');
+  await chooseDropdownOption('Ai có thể sửa lịch trình', 'Mọi thành viên đang hoạt động');
   await userEvent.click(screen.getByRole('button', { name: 'Lưu quyền' }));
   expect(await screen.findByText(/Quyền chuyến đi đã thay đổi/)).toBeInTheDocument();
-  expect(select).toHaveValue('ALL_MEMBERS');
+  expect(select).toHaveTextContent('Mọi thành viên đang hoạt động');
   expect(updatePlanPolicy).toHaveBeenCalledTimes(1);
   const firstIntent = updatePlanPolicy.mock.calls[0]![0];
   await userEvent.click(screen.getByRole('button', { name: 'Lưu quyền' }));
-  await screen.findByText('Đã xác nhận quyền mới từ dữ liệu chuyến đi.');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu quyền' })).toBeDisabled());
+  expect(screen.queryByText(/Đã xác nhận quyền mới/)).not.toBeInTheDocument();
   const secondIntent = updatePlanPolicy.mock.calls[1]![0];
   expect(secondIntent.expectedMembershipRevision).toBe(firstIntent.expectedMembershipRevision + 1);
   expect(secondIntent.idempotencyKey).not.toBe(firstIntent.idempotencyKey);

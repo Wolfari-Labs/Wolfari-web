@@ -35,6 +35,7 @@ export function useGatewayDnd({
   plan,
   timezone,
   day,
+  days,
   canEdit,
   poolOpen,
   openPool,
@@ -44,6 +45,7 @@ export function useGatewayDnd({
   plan: PlanViewModel;
   timezone: string;
   day: string;
+  days: readonly string[];
   canEdit: boolean;
   poolOpen: boolean;
   openPool: () => void;
@@ -77,6 +79,9 @@ export function useGatewayDnd({
     intent: GatewayDropIntent | null;
   } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const keyboardDirections =
+    day === 'ALL' ? 'trái phải chọn ngày hoặc giỏ' : 'trái về giỏ, phải sang ngày đang chọn';
+  const keyboardInstructions = `Nhấn Enter để kéo, lên xuống chọn vị trí, ${keyboardDirections}, Enter thả, Escape hủy.`;
   useLayoutEffect(() => () => clearTouch(), [clearTouch]);
   useLayoutEffect(() => {
     if (canEdit || (!drag && !touch.current)) return;
@@ -166,7 +171,7 @@ export function useGatewayDnd({
       return;
     }
     if (intent.target.day === null) openPool();
-    else revealDay(intent.target.day);
+    else if (day !== 'ALL') revealDay(intent.target.day);
     submitting.current = true;
     pendingFocus.current = { source, afterVersion: plan.planVersion };
     setAnnouncement('Đang lưu sắp xếp lịch trình…');
@@ -463,7 +468,7 @@ export function useGatewayDnd({
         intent: intentAt(source, sourceDay, Math.max(0, index)),
       });
       setAnnouncement(
-        'Đang kéo. Lên xuống chọn vị trí, trái về giỏ, phải sang ngày, Enter thả, Escape hủy.',
+        `Đang kéo. Lên xuống chọn vị trí, ${keyboardDirections}, Enter thả, Escape hủy.`,
       );
       return;
     }
@@ -475,44 +480,54 @@ export function useGatewayDnd({
       void finish(source, null, true);
       return;
     }
-    if (event.key === 'ArrowRight' && (day === 'ALL' || day === 'POOL')) {
+    if (event.key === 'ArrowRight' && day === 'POOL') {
       setAnnouncement('Chọn một ngày cụ thể trước khi chuyển hoạt động từ giỏ sang lịch trình.');
       return;
     }
-    const targetDay =
-      event.key === 'ArrowLeft'
-        ? null
-        : event.key === 'ArrowRight'
-          ? day
-          : (active.intent?.target.day ?? null);
+    const currentDay = active.intent?.target.day ?? null;
+    let targetDay = currentDay;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (day === 'ALL') {
+        const destinations = [null, ...days];
+        const currentIndex = destinations.indexOf(currentDay);
+        const offset = event.key === 'ArrowLeft' ? -1 : 1;
+        const index = Math.max(0, Math.min(currentIndex + offset, destinations.length - 1));
+        targetDay = destinations[index] ?? null;
+      } else {
+        targetDay = event.key === 'ArrowLeft' ? null : day;
+      }
+    }
     if (targetDay === null && !poolOpen) {
       pendingFocus.current = { source };
       openPool();
     }
     const index =
-      targetDay !== active.intent?.target.day
-        ? 0
-        : (active.intent?.target.index ?? 0) +
-          (event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0);
+      targetDay === currentDay
+        ? (active.intent?.target.index ?? 0) +
+          (event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0)
+        : 0;
     const intent = intentAt(source, targetDay, index);
     setDrag({ source, mode: 'keyboard', intent });
     setAnnouncement(
       intent
         ? `Vị trí ${intent.target.index + 1} trong ${targetDay ?? 'giỏ chưa xếp lịch'}. Enter để thả.`
-        : 'Địa điểm đang ở giỏ. Nhấn mũi tên phải để đưa vào ngày đang chọn.',
+        : 'Địa điểm đang ở giỏ. Nhấn mũi tên phải để chọn ngày.',
     );
     if (intent) {
-      const anchor = [
-        ...(lists.current.get(targetDay)?.querySelectorAll<HTMLElement>('[data-plan-activity]') ??
-          []),
-      ].find((row) => row.dataset.planActivity === (intent.beforeId ?? intent.afterId));
-      anchor?.scrollIntoView?.({ block: 'nearest' });
+      const list = lists.current.get(targetDay);
+      const anchor = [...(list?.querySelectorAll<HTMLElement>('[data-plan-activity]') ?? [])].find(
+        (row) => row.dataset.planActivity === (intent.beforeId ?? intent.afterId),
+      );
+      const destination = anchor ?? list ?? dayTargets.current.get(targetDay);
+      if (day === 'ALL' || anchor)
+        destination?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     }
   };
   return {
     draggingKey: drag ? gatewayDragKey(drag.source) : null,
     intent: drag?.intent ?? null,
     announcement,
+    keyboardInstructions,
     registerList: (targetDay: string | null, element: HTMLElement | null) => {
       if (element) lists.current.set(targetDay, element);
       else lists.current.delete(targetDay);

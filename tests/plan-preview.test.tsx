@@ -195,17 +195,13 @@ it('keeps selected day on error/recovery and no writes/version change in pending
   await userEvent.selectOptions(screen.getByLabelText('Trạng thái thao tác preview'), 'unknown');
   expect(screen.getByText(/Chưa xác nhận thay đổi/)).toBeInTheDocument();
   expect(screen.getByText(/Plan 1 · Membership 1 · Export 1/)).toBeInTheDocument();
-  expect(
-    screen.queryByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Chưa xếp lịch' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Thêm hoạt động' }));
-  expect(screen.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Chưa xếp lịch' })).toBeInTheDocument();
   expect(screen.getByText('Chỉ lưu trên thiết bị này')).toBeInTheDocument();
   expect(screen.getByText('Chùa Linh Ứng')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Đóng danh sách hoạt động' }));
-  expect(
-    screen.queryByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' }),
-  ).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Chưa xếp lịch' })).not.toBeInTheDocument();
 });
 it('opens the local planner in read-only mode without drag or edit controls', async () => {
   mount();

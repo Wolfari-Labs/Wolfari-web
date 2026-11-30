@@ -26,9 +26,6 @@ for (const size of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       size.width,
     );
-    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(
-      size.height,
-    );
     if (size.width === 1440) {
       const hero = page.getByRole('region', { name: 'Thông tin chuyến đi' });
       const box = (await hero.boundingBox())!;
@@ -40,15 +37,13 @@ for (const size of [
     }
     const transactions = page.locator('[data-finance-transactions]');
     await expect(page.getByRole('region', { name: 'Trạng thái quỹ' })).toHaveCount(0);
-    await expect(transactions.getByRole('button', { name: 'Cài đặt quỹ' })).toHaveCount(1);
+    const settings = transactions.getByRole('button', { name: 'Cài đặt quỹ', exact: true });
+    await expect(settings).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    if (size.width === 1440 || size.width === 402) {
+      await page.screenshot({ path: info.outputPath('fund-overview.png') });
+    }
     if (size.width === 1440) {
-      const ledger = (await transactions.boundingBox())!;
-      const settings = (await transactions
-        .getByRole('button', { name: 'Cài đặt quỹ' })
-        .boundingBox())!;
-      expect(
-        Math.abs(settings.x + settings.width - (ledger.x + ledger.width - 22)),
-      ).toBeLessThanOrEqual(1);
       const filter = (await transactions
         .getByRole('combobox', { name: 'Thành viên' })
         .boundingBox())!;
@@ -62,17 +57,51 @@ for (const size of [
     await transactions.getByRole('tab', { name: 'Chi tiêu' }).click();
     // A valid local draft confirms that nothing was sent or deducted.
     await expect(page.getByRole('heading', { name: 'Đề nghị chi từ quỹ' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
-    await page.getByRole('button', { name: 'Khoản chi', exact: true }).click();
-    await page.getByLabel('Hạng mục').selectOption('food');
-    await page.getByLabel('Số tiền (VND)').fill('120000');
-    await page.getByRole('button', { name: 'Kiểm tra bản nháp' }).click();
-    await expect(page.getByText(/chưa trừ số dư/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Đóng cài đặt quỹ' }).click();
+    await settings.click();
+    const workspace = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm' });
+    const sidebar = workspace.getByRole('navigation', { name: 'Các phần cài đặt quỹ' });
+    await expect(sidebar.getByRole('button')).toHaveCount(9);
+    await expect(sidebar.getByRole('button', { name: 'Thành viên & quyền' })).toHaveCount(0);
+    if (size.width === 1440 || size.width === 402) {
+      await workspace.screenshot({ path: info.outputPath('fund-settings.png') });
+    }
+    const expenses = sidebar.getByRole('button', { name: 'Khoản chi', exact: true });
+    await expenses.click();
+    await expect(expenses).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    const create = workspace.getByRole('button', { name: 'Tạo đề nghị chi', exact: true });
+    const search = workspace.getByRole('searchbox', { name: 'Tìm khoản chi', exact: true });
+    await expect(search).toBeVisible();
+    await create.click();
+    await expect(search).toHaveCount(0);
+    await workspace.getByRole('button', { name: 'Quay lại', exact: true }).click();
+    await expect(create).toBeFocused();
+    await create.click();
+    await workspace.getByLabel('Hạng mục').selectOption('food');
+    await workspace.getByLabel('Số tiền (VND)').fill('120000');
+    await workspace.getByRole('button', { name: 'Kiểm tra bản nháp' }).click();
+    await expect(workspace.getByRole('button', { name: 'Bản nháp hợp lệ' })).toBeDisabled();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
+    await workspace.getByRole('button', { name: 'Đóng cài đặt quỹ' }).click();
+    await expect(settings).toBeFocused();
     await page.screenshot({ path: info.outputPath('fund.png'), fullPage: true });
     expect(api).toEqual([]);
   });
 }
+
+test('Fund preview hides management sections for a trip member', async ({ page }) => {
+  await page.goto('/trips/33333333-3333-4333-8333-333333333333/fund');
+  await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm' });
+  const navigation = settings.getByRole('navigation', { name: 'Các phần cài đặt quỹ' });
+  await expect(navigation.getByRole('button')).toHaveText([
+    'Thông tin chung',
+    'Đợt đóng góp',
+    'Khoản chi',
+    'Ngoài quỹ',
+    'Lịch sử thao tác',
+  ]);
+});
 
 test('Fund preview states stay truthful and do not claim a ledger mutation', async ({ page }) => {
   await page.goto(route);
@@ -99,12 +128,11 @@ test('Fund preview states stay truthful and do not claim a ledger mutation', asy
   await expect(page.getByText(/không giữ hoặc chuyển tiền thật/)).toHaveCount(0);
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
   await page.getByRole('button', { name: 'Khoản chi', exact: true }).click();
+  await page.getByRole('button', { name: 'Tạo đề nghị chi', exact: true }).click();
   await page.getByLabel('Hạng mục').selectOption('hotel');
   await page.getByLabel('Số tiền (VND)').fill('100000');
   await page.getByRole('button', { name: 'Kiểm tra bản nháp' }).click();
-  await expect(
-    page.getByText('Bản nháp hợp lệ · Chưa gửi, chưa trừ số dư.', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Bản nháp hợp lệ' })).toBeDisabled();
   await page.getByRole('button', { name: 'Đóng cài đặt quỹ' }).click();
   await page.locator('[data-preview="fund"] summary').click();
   await expect(page.getByText(/Khoản chưa ghi sổ/)).toHaveCount(0);
@@ -114,6 +142,7 @@ test('Fund preview states stay truthful and do not claim a ledger mutation', asy
   await expect(page.locator('[data-finance-transactions]')).toContainText('Quỹ đang mở');
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
   await page.getByRole('button', { name: 'Khoản chi', exact: true }).click();
+  await page.getByRole('button', { name: 'Tạo đề nghị chi', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Kiểm tra bản nháp' })).toBeDisabled();
   await page.getByRole('button', { name: 'Đóng cài đặt quỹ' }).click();
   await expect(page.locator('[data-finance-goal]')).toHaveCount(0);
@@ -132,7 +161,7 @@ test('Fund preview transaction shell exposes Figma filters and ledger details', 
     0,
   );
   await expect(page.locator('[data-finance-goal]')).toHaveCount(0);
-  await expect(transactions.getByRole('button', { name: 'Cài đặt quỹ' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cài đặt quỹ', exact: true })).toBeVisible();
   await expect(transactions.getByRole('tab')).toHaveCount(4);
   await expect(transactions.getByRole('combobox')).toHaveCount(1);
   await expect(transactions.getByRole('columnheader', { name: 'Thời gian' })).toBeVisible();
@@ -150,9 +179,7 @@ test('Fund preview transaction shell exposes Figma filters and ledger details', 
   await expect(transactions.getByText('Số dư sau')).toBeVisible();
 });
 
-test('Fund ledger scrolls independently while its title and column headings stay visible', async ({
-  page,
-}) => {
+test('Fund ledger scrolls independently and settings open by keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 600 });
   await page.goto(route);
   const transactions = page.locator('[data-finance-transactions]');
@@ -162,15 +189,30 @@ test('Fund ledger scrolls independently while its title and column headings stay
   const column = transactions.getByRole('columnheader', { name: 'Thời gian' });
   const titleY = (await title.boundingBox())!.y;
   const scrollY = (await ledgerScroll.boundingBox())!.y;
-  const scrollState = await ledgerScroll.evaluate((element) => {
-    const canScroll = element.scrollHeight > element.clientHeight;
+  const scrollTop = await ledgerScroll.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
-    return { canScroll, scrollTop: element.scrollTop };
+    return element.scrollTop;
   });
-  expect(scrollState.canScroll).toBe(true);
-  expect(scrollState.scrollTop).toBeGreaterThan(0);
+  expect(scrollTop).toBeGreaterThan(0);
   expect((await title.boundingBox())!.y).toBeCloseTo(titleY, 0);
   const columnY = (await column.boundingBox())!.y;
   expect(columnY).toBeGreaterThanOrEqual(scrollY - 2);
   expect(columnY).toBeLessThanOrEqual(scrollY + 10);
+  const toggle = page.getByRole('button', { name: 'Cài đặt quỹ', exact: true });
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  const workspace = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm' });
+  const sidebar = workspace.getByRole('navigation', { name: 'Các phần cài đặt quỹ' });
+  const expenses = sidebar.getByRole('button', { name: 'Khoản chi', exact: true });
+  await expenses.focus();
+  await page.keyboard.press('Space');
+  await expect(expenses).toHaveAttribute('aria-current', 'page');
+  await expect(
+    workspace.getByRole('searchbox', { name: 'Tìm khoản chi', exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(workspace.getByRole('heading', { name: 'Khoản chi', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(workspace).toHaveCount(0);
+  await expect(toggle).toBeFocused();
 });

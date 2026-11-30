@@ -11,7 +11,6 @@ import wavingMascot from '../../shared/assets/wolfi/wolfi-wave.webp';
 import cameraMascot from '../../shared/assets/wolfi/wolfi-wink.webp';
 import sparkles from '../../shared/assets/figma/home-auth/c4388.svg';
 import pin from '../../shared/assets/figma/home-auth/8c4d0.svg';
-import nextWhite from '../../shared/assets/figma/home-auth/0c64b.svg';
 import nextBlue from '../../shared/assets/figma/home-auth/26153.svg';
 import nextInk from '../../shared/assets/figma/home-auth/2ab11.svg';
 import heart from '../../shared/assets/figma/home-auth/754d5.svg';
@@ -44,7 +43,18 @@ export function HomePage({ model, onRetry }: { model: HomeViewModel; onRetry: ()
           <h1 id="home-title"><span>Cho những chuyến đi</span><span><span className={styles.accent}>thật đẹp</span>, cùng nhau</span></h1>
           <p className={styles.heroDescription}>Lên lịch, chuẩn bị hành lý, theo dõi giá vé và chia quỹ nhóm — tất cả trong một không gian chung cho cả hội.</p>
           <div className={styles.actions}>
-            <ButtonLink to={user ? paths.newTrip : paths.register} className={styles.heroButton}>{user ? 'Tạo chuyến đi' : 'Bắt đầu hành trình'}<img src={nextWhite} alt="" /></ButtonLink>
+            <ButtonLink to={user ? paths.newTrip : paths.register} className={styles.heroButton}>
+              {user ? 'Tạo chuyến đi' : 'Bắt đầu hành trình'}
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none">
+                <path
+                  d="M7.5 15L12.5 10L7.5 5"
+                  stroke="currentColor"
+                  strokeWidth="1.66667"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </ButtonLink>
             <ButtonLink to={user ? paths.trips : paths.login} variant="secondary" className={styles.heroButton}>{user ? 'Chuyến đi của tôi' : 'Đăng nhập'}</ButtonLink>
           </div>
           <button className={styles.socialProof} type="button" title="Số liệu minh họa của thiết kế, không phải thống kê trực tiếp" onClick={() => setNotice('Avatar, số nhóm, chuyến đi và số tiền trong phần giới thiệu là nội dung minh họa của thiết kế; không phải thống kê hoặc dữ liệu tài khoản của bạn.')}>

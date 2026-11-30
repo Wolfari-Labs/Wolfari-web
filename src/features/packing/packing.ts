@@ -1,5 +1,6 @@
 import type { PackingItemViewModel } from '../plan/model/plan';
 import { validPackingQuantity } from '../plan/model/preparation';
+import { calendarDate, lastTripDate, validCalendarDate } from '../../shared/lib/calendar';
 
 export interface PackingGroup {
   readonly category: string;
@@ -38,6 +39,11 @@ export type PackingFormErrors = Partial<Record<keyof PackingFormValues, string>>
 
 export interface PackingPreviewItem extends PackingItemViewModel {
   readonly reminder?: string | null;
+}
+
+export interface PackingDueDateBounds {
+  readonly min: string;
+  readonly max: string;
 }
 
 export const emptyPackingForm: PackingFormValues = {
@@ -165,22 +171,42 @@ export function getPackingCategorySuggestions(catalog: PackingSuggestionCatalog,
 }
 
 export function packingFormFromItem(item: PackingPreviewItem, timezone: string): PackingFormValues {
-  const dueDate = item.dueAt
-    ? new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date(item.dueAt))
-    : '';
   return {
     name: item.name,
     category: item.category ?? '',
     quantity: item.quantity,
     unit: item.unit ?? '',
     assignedMemberId: item.assignedMemberId ?? '',
-    dueDate,
+    dueDate: item.dueAt ? calendarDate(item.dueAt, timezone) : '',
     reminder: item.reminder ?? '',
     note: item.note ?? '',
   };
 }
 
-export function validatePackingForm(values: PackingFormValues): PackingFormErrors {
+export function packingDueDateBounds(
+  trip: { endAt: string; timezone: string },
+  now = Date.now(),
+): PackingDueDateBounds {
+  return {
+    min: calendarDate(now, trip.timezone),
+    max: lastTripDate(trip.endAt, trip.timezone),
+  };
+}
+
+export function packingDueDateError(value: string, bounds?: PackingDueDateBounds) {
+  if (!value) return undefined;
+  if (!validCalendarDate(value)) return 'Ngày không hợp lệ.';
+  if (!bounds) return undefined;
+  if (bounds.min > bounds.max) return 'Chuyến đi đã kết thúc. Không thể đặt hạn chuẩn bị mới.';
+  if (value < bounds.min) return 'Hạn chuẩn bị không được trước ngày hiện tại.';
+  if (value > bounds.max) return 'Hạn chuẩn bị không được sau ngày kết thúc chuyến đi.';
+  return undefined;
+}
+
+export function validatePackingForm(
+  values: PackingFormValues,
+  dueDateBounds?: PackingDueDateBounds,
+): PackingFormErrors {
   const errors: PackingFormErrors = {};
   const name = values.name.trim();
   const quantity = values.quantity.trim();
@@ -193,16 +219,8 @@ export function validatePackingForm(values: PackingFormValues): PackingFormError
   if ([...values.unit.trim()].length > 30) errors.unit = 'Đơn vị tối đa 30 ký tự.';
   if ([...values.note.trim()].length > 5000) errors.note = 'Ghi chú tối đa 5000 ký tự.';
   if (values.reminder.trim().length > 80) errors.reminder = 'Nhắc nhở tối đa 80 ký tự.';
-  if (values.dueDate) {
-    const parsed = new Date(`${values.dueDate}T00:00:00`);
-    if (
-      !Number.isFinite(parsed.getTime()) ||
-      parsed.getFullYear() !== Number(values.dueDate.slice(0, 4)) ||
-      parsed.getMonth() + 1 !== Number(values.dueDate.slice(5, 7)) ||
-      parsed.getDate() !== Number(values.dueDate.slice(8, 10))
-    )
-      errors.dueDate = 'Ngày hạn không hợp lệ.';
-  }
+  const dueDateError = packingDueDateError(values.dueDate, dueDateBounds);
+  if (dueDateError) errors.dueDate = dueDateError;
   for (const key of ['name', 'unit', 'category', 'note'] as const)
     if (values[key].includes('\0')) errors[key] = 'Nội dung chứa ký tự không hợp lệ.';
   return errors;
@@ -264,7 +282,7 @@ export function packingDateToIso(value: string, timezone: string) {
 export function filterPackingItems(
   items: readonly PackingItemViewModel[],
   filter: PackingFilter,
-  category: string,
+  category: string | null,
   viewerMemberId: string,
 ) {
   return items.filter((item) => {
@@ -272,7 +290,7 @@ export function filterPackingItems(
       filter === 'ALL' ||
       (filter === 'TODO' && item.status === 'TODO') ||
       (filter === 'MINE' && item.assignedMemberId === viewerMemberId);
-    const matchesCategory = category === 'ALL' || (item.category?.trim() || 'Khác') === category;
+    const matchesCategory = category === null || (item.category?.trim() || 'Khác') === category;
     return matchesFilter && matchesCategory;
   });
 }

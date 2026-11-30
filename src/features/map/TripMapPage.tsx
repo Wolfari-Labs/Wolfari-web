@@ -4,6 +4,7 @@ import { Trash2 } from 'lucide-react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import type { RouteContext } from '../../app/route-context';
 import { paths } from '../../app/route-paths';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { Select } from '../../shared/components/Select';
 import headingPinIcon from '../../shared/assets/figma/trip-map-heading-pin.svg';
 import headingCloudArtwork from '../../shared/assets/figma/trip-map-heading-cloud.svg';
@@ -719,21 +720,17 @@ function PreviewMapPage() {
                       <span id="map-panel-title" className={styles.visuallyHidden}>
                         Bản đồ hành trình
                       </span>
-                      <Select
+                      <DropdownSelect
                         label="Ngày"
                         labelHidden
+                        compact
                         value={day ?? 'ALL'}
-                        onChange={(event) =>
-                          setDay(event.target.value === 'ALL' ? null : event.target.value)
-                        }
-                      >
-                        <option value="ALL">Hiển thị lịch trình</option>
-                        {days.map((value, index) => (
-                          <option key={value} value={value}>
-                            Ngày {index + 1}
-                          </option>
-                        ))}
-                      </Select>
+                        onValueChange={(value) => setDay(value === 'ALL' ? null : value)}
+                        options={[
+                          { value: 'ALL', label: 'Hiển thị lịch trình' },
+                          ...days.map((value, index) => ({ value, label: `Ngày ${index + 1}` })),
+                        ]}
+                      />
                     </div>
                     {/* Map type only changes a real Google map; the illustrative art has no layers. */}
                     {googleMapsConfigured && (

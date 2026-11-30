@@ -67,7 +67,7 @@ for (const view of ['members', 'invitations', 'policy', 'recipient'] as const) {
           await expect(primary.getByText('Chi tiết hỗ trợ', { exact: true })).toHaveCount(0);
           if (viewport.height <= 520) {
             const list = primary.locator('[data-region="member-roster-list"]');
-            const firstMember = list.locator(':scope > li').first();
+            const firstMember = list.locator('[data-member-id]').first();
             await expect
               .poll(() => list.evaluate((node) => node.clientHeight))
               .toBeGreaterThanOrEqual(68);

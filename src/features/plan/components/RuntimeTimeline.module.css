@@ -12,15 +12,6 @@
   min-width: 0;
   margin-top: 20px;
 }
-.weatherDayBar {
-  position: relative;
-}
-.weatherDayBar > span {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  margin-top: 2px;
-}
 .dayBar > :last-child {
   flex: 0 1 496px;
 }
@@ -60,10 +51,7 @@
   box-shadow: var(--v2-shadow-card), var(--v2-inset);
 }
 .days small {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  display: block;
   margin-top: 4px;
   font: 700 13px/18px var(--v2-font);
   opacity: 0.85;
@@ -71,15 +59,7 @@
 .days > button > span {
   display: block;
   width: 100%;
-  text-align: left;
-}
-.dayWeather {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.dayWeather img {
-  display: block;
+  text-align: center;
 }
 .days .addDay {
   display: inline-flex;
@@ -165,6 +145,14 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.poolTitle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.poolTitle > button {
+  flex: none;
 }
 .poolClose {
   flex: 0 0 auto;
@@ -388,6 +376,30 @@
   width: min(1180px, 96vw);
   max-width: 96vw;
 }
+.drawerWorkspace {
+  height: 100%;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.drawerWorkspace > .days {
+  flex-wrap: nowrap;
+  margin: 0;
+  padding: 4px 4px 8px;
+  overflow-x: auto;
+}
+.drawerWorkspace .days > button {
+  flex: 0 0 auto;
+  min-width: 80px;
+  min-height: 54px;
+}
+.drawerPlanner {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 0;
+  padding: 4px;
+  overflow-y: auto;
+}
 .compactPlanner {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -399,7 +411,7 @@
   height: min(540px, 65dvh);
   min-height: 300px;
 }
-.recoveryUtilities {
+.recoveryActions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -443,7 +455,7 @@
     overflow-y: auto;
   }
   .poolActions > button,
-  .surface .recoveryUtilities > button {
+  .surface .recoveryActions > button {
     min-height: 32px;
     padding-block: 4px;
   }

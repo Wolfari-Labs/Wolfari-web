@@ -1,4 +1,4 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import { Button } from '../../../shared/components/Button';
 import { Icon } from '../../../shared/components/Icon';
 import cover1 from '../../../shared/assets/figma/57139.svg';
@@ -50,6 +50,8 @@ export function GatewayCreateTripCover({
   onChoiceChange: (choice: GatewayCoverChoice | null) => void;
 }) {
   const file = typeof choice === 'string' ? null : choice;
+  const headingId = useId();
+  const uploadRef = useRef<HTMLInputElement>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -82,11 +84,29 @@ export function GatewayCreateTripCover({
   };
 
   return (
-    <fieldset className={styles.coverField}>
-      <legend>Ảnh bìa chuyến đi</legend>
+    <fieldset className={styles.coverField} aria-labelledby={headingId}>
+      <legend className={styles.coverLegend}>
+        <span className={styles.coverHeading}>
+          <span id={headingId}>Ảnh bìa chuyến đi</span>
+          {choice && (
+            <Button
+              variant="plain"
+              className={styles.removeCover}
+              icon={<Icon name="trash" size={18} />}
+              onClick={() => {
+                select(null);
+                uploadRef.current?.focus();
+              }}
+            >
+              Bỏ ảnh bìa
+            </Button>
+          )}
+        </span>
+      </legend>
       <div className={styles.coverChoices}>
         <label className={`${styles.uploadCover} ${file ? styles.selectedCover : ''}`}>
           <input
+            ref={uploadRef}
             type="file"
             accept="image/jpeg,image/png"
             aria-label="Chọn ảnh bìa"
@@ -121,11 +141,6 @@ export function GatewayCreateTripCover({
         <p className={styles.fieldError} role="alert">
           {error}
         </p>
-      )}
-      {choice && (
-        <Button type="button" variant="plain" onClick={() => select(null)}>
-          Bỏ ảnh bìa
-        </Button>
       )}
     </fieldset>
   );

@@ -1,14 +1,22 @@
 import { test, expect } from './gateway-fixture';
+import { mockPlan } from './plan-fixture';
 import { assertOverviewCardLayout } from '../overview-layout-check';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
 const path = `/trips/${tripId}`;
+const tile = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
 
 test.beforeEach(async ({ page, gateway }) => {
   // Install the base HTTP fixture before per-test routes (Playwright routes are LIFO).
   void gateway;
   await page.route(`**/api/v1/trips/${tripId}/price-watches*`, (route) =>
     route.fulfill({ json: { data: [], meta: { next_cursor: null } } }),
+  );
+  await page.route('https://maps.geoapify.com/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: tile }),
   );
 });
 
@@ -58,6 +66,116 @@ async function signIn(page: import('@playwright/test').Page) {
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
   await expect(page).toHaveURL(path);
 }
+
+test('HTTP mock: overview map shows saved places, supports zoom and pan, and keeps a full map link', async ({
+  page,
+  gateway,
+}) => {
+  test.skip(
+    process.env.WOLFARI_LEAFLET_TEST !== 'true',
+    'Needs a fake browser key and intercepted tiles.',
+  );
+  const trip = gateway.trips.find((item) => item.id === tripId)!;
+  const { selectedLocations, activities } = await mockPlan(page, gateway);
+  const locations = [
+    {
+      id: '77777777-1111-4111-8111-111111111111',
+      name: 'Cầu Rồng',
+      latitude: '16.061',
+      longitude: '108.227',
+    },
+    {
+      id: '77777777-2222-4222-8222-222222222222',
+      name: 'Bãi biển Mỹ Khê',
+      latitude: '16.065',
+      longitude: '108.247',
+    },
+  ];
+  for (const [index, location] of locations.entries()) {
+    selectedLocations.push({
+      ...location,
+      trip_id: tripId,
+      address: null,
+      provider: null,
+      provider_place_id: null,
+      source: 'MANUAL',
+      metadata: {},
+      fetched_at: null,
+      plan_version: trip.plan_version,
+    });
+    activities[index]!.selected_location_id = location.id;
+    activities[index]!.scheduled_date = '2026-11-01';
+  }
+  const zooms: number[] = [];
+  await page.route('https://maps.geoapify.com/**', (route) => {
+    const zoom = /^\/v1\/tile\/osm-carto\/(\d+)\//.exec(new URL(route.request().url()).pathname);
+    if (zoom) zooms.push(Number(zoom[1]));
+    return route.fallback();
+  });
+  const planResponse = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === `/api/v1${path}/plan`,
+  );
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await signIn(page);
+  const snapshot = (await (await planResponse).json()) as { data: { export_revision: number } };
+  const panel = page.locator('[data-region="trip-overview-map"]');
+  const map = panel.locator('.leaflet-container');
+  const zoomIn = map.locator('.leaflet-top.leaflet-right .leaflet-control-zoom-in');
+  const zoomOut = map.locator('.leaflet-top.leaflet-right .leaflet-control-zoom-out');
+  await expect(map).toBeVisible();
+  await expect(map.locator('.leaflet-marker-icon')).toHaveCount(2);
+  for (const { name } of locations) {
+    await expect(map.locator('.leaflet-marker-icon').and(map.getByTitle(name))).toBeVisible();
+  }
+  await map.getByTitle(locations[0]!.name).click();
+  await expect(panel.getByRole('status')).toHaveText(locations[0]!.name);
+  await expect(page).toHaveURL(path);
+  await expect(panel.getByText('Minh họa', { exact: true })).toHaveCount(0);
+  await expect(zoomOut).toBeVisible();
+  await expect.poll(() => zooms.length).toBeGreaterThan(0);
+  const initialZoom = Math.max(...zooms);
+  await zoomIn.click();
+  await expect.poll(() => Math.max(...zooms)).toBeGreaterThan(initialZoom);
+  const zoomAfterButton = Math.max(...zooms);
+  await map.hover({ position: { x: 48, y: 66 } });
+  await page.mouse.wheel(0, -120);
+  await expect.poll(() => Math.max(...zooms)).toBeGreaterThan(zoomAfterButton);
+  const tileCount = zooms.length;
+  await page.mouse.wheel(0, 480);
+  await expect.poll(() => zooms.slice(tileCount).some((zoom) => zoom < initialZoom)).toBe(true);
+  await expect(page).toHaveURL(path);
+
+  await page.setViewportSize({ width: 402, height: 874 });
+  await map.scrollIntoViewIfNeeded();
+  await expect(zoomIn).toBeInViewport();
+  await expect(zoomOut).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(402);
+  await map.click({ position: { x: 48, y: 66 } });
+  const pane = map.locator('.leaflet-map-pane');
+  const transform = await pane.evaluate((element) => getComputedStyle(element).transform);
+  const bounds = (await map.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 108, bounds.y + 66, { steps: 6 });
+  await page.mouse.up();
+  await expect
+    .poll(() => pane.evaluate((element) => getComputedStyle(element).transform))
+    .not.toBe(transform);
+  await expect(page).toHaveURL(path);
+  await panel.getByRole('link', { name: 'Mở bản đồ địa điểm' }).click();
+  await expect(page).toHaveURL(`${path}/map`);
+
+  await page.route(`**/api/v1${path}/plan`, (route) =>
+    route.fulfill({
+      json: {
+        ...snapshot,
+        data: { ...snapshot.data, export_revision: snapshot.data.export_revision + 1 },
+      },
+    }),
+  );
+  await page.goto(path);
+  await expect(panel.getByRole('status')).toHaveText('Chưa tải được địa điểm của chuyến đi.');
+  await expect(map.locator('.leaflet-marker-icon')).toHaveCount(0);
+});
 
 for (const height of [960, 700, 520]) {
   test(`HTTP mock: compact fund and packing progress remain visible at height ${height}`, async ({

@@ -181,6 +181,9 @@ export const test = base.extend<{ gateway: GatewayModel }>({
     await page.route('https://maps.geoapify.com/**', (route) =>
       route.fulfill({ contentType: 'image/png', body: TRANSPARENT_TILE }),
     );
+    await page.route('https://api.geoapify.com/v1/geocode/autocomplete?**', (route) =>
+      route.fulfill({ json: { results: [] } }),
+    );
     // All API traffic is fulfilled or rejected; nothing falls through to the real Gateway.
     await page.route('**/api/**', async (route) => {
       const request = route.request(),
