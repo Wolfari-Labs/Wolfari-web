@@ -168,7 +168,13 @@ export function FinanceTransactionPanel({
           )}
         </div>
         {onSettings && (
-          <button ref={settingsRef} type="button" className={styles.settings} onClick={onSettings}>
+          <button
+            ref={settingsRef}
+            type="button"
+            className={styles.settings}
+            aria-haspopup="dialog"
+            onClick={onSettings}
+          >
             <Icon name="settings" size={18} />
             Cài đặt quỹ
           </button>

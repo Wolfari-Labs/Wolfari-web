@@ -1,4 +1,5 @@
 import { test, expect, login } from './gateway-fixture';
+import { openFinanceRowActions } from '../helpers/finance-row-actions';
 import AxeBuilder from '@axe-core/playwright';
 const tripId = '11111111-1111-4111-8111-111111111111',
   fundId = '77777777-1111-4111-8111-111111111111',
@@ -67,11 +68,18 @@ test('HTTP mock: outside-fund note CRUD does not change balance and preserves nu
     page.getByRole('button', { name: 'Tải thêm thành viên để chọn người chi' }),
   ).toHaveCount(0);
   await page.getByRole('button', { name: 'Thêm chi ngoài quỹ', exact: true }).click();
+  const search = page.getByRole('searchbox', { name: 'Tìm khoản chi ngoài quỹ' });
+  await expect(search).toHaveCount(0);
+  await page.getByRole('button', { name: 'Quay lại', exact: true }).click();
+  await expect(search).toBeVisible();
+  await page.getByRole('button', { name: 'Thêm chi ngoài quỹ', exact: true }).click();
   await page.getByLabel('Nội dung chi ngoài quỹ').fill('Ăn sáng tự trả');
   await page.getByRole('button', { name: 'Xác nhận · Thêm chi ngoài quỹ' }).click();
   const row = page.getByRole('article', { name: 'Ăn sáng tự trả' });
   await expect(row).toContainText('Chưa ghi số tiền');
   expect(fund.current_balance).toBe('500000');
+  await expect(row.getByRole('button', { name: 'Sửa ghi chú', exact: true })).toHaveCount(0);
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Sửa ghi chú', exact: true }).click();
   await page.getByLabel('Số tiền VND (không bắt buộc)').fill('0');
   await page.getByRole('button', { name: 'Xác nhận · Sửa ghi chú' }).click();

@@ -145,20 +145,30 @@ const save = () => screen.getByRole('button', { name: 'Lưu' });
 
 describe('Gateway Plan controls', () => {
   it('opens and closes the selected-place pool without writing, then returns focus', async () => {
-    const { user, create, update, reorder } = await setup();
+    const { user, create, update, complete, remove, reorder, refresh } = await setup();
     expect(screen.queryByLabelText('Tùy chọn lịch trình')).not.toBeInTheDocument();
     await user.click(add());
-    expect(screen.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox')).toBeInTheDocument();
+    const pool = within(
+      screen.getByRole('region', { name: 'Địa điểm và hoạt động chưa xếp ngày' }),
+    );
+    expect(pool.getByRole('heading', { name: 'Chưa xếp lịch' })).toBeInTheDocument();
+    const reload = pool.getByRole('button', { name: 'Tải lại lịch trình' });
+    expect(reload).toHaveTextContent(/^$/);
+    expect(pool.queryByText('Tải lại để đối chiếu')).not.toBeInTheDocument();
+    expect(pool.queryByText('Chi tiết đồng bộ')).not.toBeInTheDocument();
+    expect(pool.getByRole('searchbox')).toBeInTheDocument();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Thêm hoạt động' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Đóng danh sách hoạt động' }));
-    expect(
-      screen.queryByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' }),
-    ).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    await user.click(reload);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await user.click(pool.getByRole('button', { name: 'Đóng danh sách hoạt động' }));
+    expect(screen.queryByRole('heading', { name: 'Chưa xếp lịch' })).not.toBeInTheDocument();
     await waitFor(() => expect(add()).toHaveFocus());
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
     expect(reorder).not.toHaveBeenCalled();
   });
   it('opens the approved centered activity dialog with every Gateway field and returns focus', async () => {

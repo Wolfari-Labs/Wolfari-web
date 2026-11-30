@@ -3,8 +3,26 @@ import { Badge } from '../../../shared/components/Ui';
 import { Button } from '../../../shared/components/Button';
 import { Icon, type IconName } from '../../../shared/components/Icon';
 import styles from '../FundPage.module.css';
+import workspaceStyles from './FinanceWorkspace.module.css';
 
 export type FinanceTab = 'contributions' | 'history' | 'members' | 'expenses' | 'refunds';
+
+export function FinanceDetailFields({
+  fields,
+}: {
+  fields: readonly (readonly [label: string, value: string])[];
+}) {
+  return (
+    <dl className={workspaceStyles.fields}>
+      {fields.map(([label, value]) => (
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function FinanceKpis({
   budget,
@@ -69,7 +87,10 @@ export function FinanceStateBar({
   return (
     <section className={styles.financeStateBar} aria-label="Trạng thái quỹ" data-status={status}>
       <span className={styles.financeStateIcon} aria-hidden="true">
-        <Icon name={status === 'OPEN' ? 'fund' : status === 'CLOSING' ? 'hourglass' : 'lock'} size={22} />
+        <Icon
+          name={status === 'OPEN' ? 'fund' : status === 'CLOSING' ? 'hourglass' : 'lock'}
+          size={22}
+        />
       </span>
       <div className={styles.financeStateCopy}>
         <h2>Quỹ nhóm · {statusLabel}</h2>

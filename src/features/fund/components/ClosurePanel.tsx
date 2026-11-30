@@ -1,10 +1,11 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useContext, useId, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { FundRuntime, RuntimeFund, Closure } from '../model/runtime-fund';
 import type { TripDetailViewModel } from '../../trips/model/trip-detail';
 import type { MembershipViewModel } from '../../members/model/members';
 import type { FinanceCommandKind } from '../../../shared/types/operations';
 import { FinanceAction } from './FinanceAction';
+import { FinanceDraftContext } from './FinanceDraftContext';
 import { Button } from '../../../shared/components/Button';
 import { ContentState } from '../../../shared/components/ContentState';
 import { toDomainError } from '../../../shared/lib/runtime-validation';
@@ -36,6 +37,8 @@ export function ClosurePanel({
     session = runtime.commands.forScope(actor, trip.id);
   const [selected, setSelected] = useState<string | null>(null),
     [reviewed, setReviewed] = useState('');
+  const snapshotId = useId();
+  const editing = !!useContext(FinanceDraftContext)?.activeId;
   const list = useInfiniteQuery({
     queryKey: ['finance', actor, trip.id, 'closures', fund.id],
     initialPageParam: undefined as string | undefined,
@@ -98,109 +101,8 @@ export function ClosurePanel({
       }}
     />
   );
-  return (
-    <section aria-label="Đợt chốt quỹ" className={styles.panel}>
-      <p>
-        Finance {fund.status}. CLOSED chỉ đọc, không có mở lại. Backend kiểm tra số dư bằng 0 và các
-        nghĩa vụ còn lại trước khi chốt.
-      </p>
-      {runtime.closureReadiness ? (
-        <section className={styles.record} aria-label="Điều kiện đóng quỹ">
-          <h3>Điều kiện đóng quỹ</h3>
-          {readiness.isPending && <p role="status">Đang kiểm tra điều kiện…</p>}
-          {readiness.isError && (
-            <ContentState
-              state="error"
-              error={toDomainError(readiness.error)}
-              onRetry={() => void readiness.refetch()}
-            />
-          )}
-          {readiness.data && (
-            <>
-              <p>
-                {readiness.data.ready
-                  ? 'Đã đủ điều kiện bắt đầu đóng quỹ.'
-                  : readiness.data.fund_status !== 'OPEN'
-                    ? `Quỹ hiện ở trạng thái ${readiness.data.fund_status}.`
-                    : 'Cần xử lý các mục sau trước khi bắt đầu đóng quỹ.'}
-              </p>
-              <p>Số dư hiện tại: {readiness.data.current_balance} VND</p>
-              {!!readiness.data.blockers.length && (
-                <ul>
-                  {readiness.data.blockers.map((blocker) => (
-                    <li key={blocker.kind}>
-                      {blocker.kind === 'BALANCE_NOT_ZERO'
-                        ? 'Số dư quỹ chưa bằng 0'
-                        : blocker.kind === 'CONTRIBUTIONS_OPEN'
-                          ? 'Khoản đóng góp còn mở'
-                          : blocker.kind === 'EXPENSES_OPEN'
-                            ? 'Khoản chi còn mở'
-                            : blocker.kind === 'REFUNDS_OPEN'
-                              ? 'Khoản hoàn tiền còn mở'
-                              : blocker.kind === 'PAYMENTS_OPEN'
-                                ? 'Thanh toán còn chờ xử lý'
-                                : blocker.kind === 'PAYMENT_WEBHOOKS_OPEN'
-                                  ? 'Webhook thanh toán còn cần đối soát'
-                                  : blocker.kind === 'BANK_TRANSFERS_REVIEW'
-                                    ? 'Chuyển khoản ngân hàng còn cần xem xét'
-                                    : 'Còn quy trình bàn giao Fund Holder'}
-                      : {blocker.count}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </section>
-      ) : (
-        <p>Danh sách điều kiện đóng quỹ chưa khả dụng trong chế độ dữ liệu hiện tại.</p>
-      )}
-      {owner && fund.status === 'OPEN' && action('closure-create', 'Bắt đầu chốt quỹ')}
-      {list.isPending && <p role="status">Đang tải đợt chốt…</p>}
-      {list.isError && (
-        <ContentState
-          state="error"
-          error={toDomainError(list.error)}
-          onRetry={() => void list.refetch()}
-        />
-      )}
-      {list.data?.pages.every((p) => !p.items.length) && <p>Chưa có đợt chốt.</p>}
-      {list.data?.pages
-        .flatMap((p) => p.items)
-        .map((item) => (
-          <article key={item.id} className={styles.record}>
-            <h3>
-              {labels[item.status]} ·{' '}
-              {new Date(item.requested_at).toLocaleString('vi-VN', { timeZone: trip.timezone })}
-            </h3>
-            <p>
-              Snapshot phiên bản {item.snapshot_finance_version} · Người yêu cầu:{' '}
-              {name(item.requested_by_user_id)}
-            </p>
-            <Button
-              onClick={() => {
-                setSelected(item.id);
-                setReviewed('');
-              }}
-            >
-              Xem snapshot · {item.id.slice(0, 8)}
-            </Button>
-          </article>
-        ))}
-      {list.hasNextPage && (
-        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
-          Tải thêm đợt chốt
-        </Button>
-      )}
-      <Button
-        disabled={list.isFetching}
-        onClick={() => {
-          void list.refetch();
-          if (selected) void detail.refetch();
-        }}
-      >
-        Tải lại đợt chốt
-      </Button>
+  const snapshot = (
+    <>
       {selected && detail.isPending && <p role="status">Đang tải snapshot…</p>}
       {selected && detail.isError && (
         <ContentState
@@ -282,6 +184,106 @@ export function ClosurePanel({
             </>
           )}
         </section>
+      )}
+    </>
+  );
+  return (
+    <section aria-label="Đợt chốt quỹ" className={styles.panel}>
+      <p>
+        Finance {fund.status}. CLOSED chỉ đọc, không có mở lại. Backend kiểm tra số dư bằng 0 và các
+        nghĩa vụ còn lại trước khi chốt.
+      </p>
+      {runtime.closureReadiness ? (
+        <section className={styles.record} aria-label="Điều kiện đóng quỹ">
+          <h3>Điều kiện đóng quỹ</h3>
+          {readiness.isPending && <p role="status">Đang kiểm tra điều kiện…</p>}
+          {readiness.isError && (
+            <ContentState
+              state="error"
+              error={toDomainError(readiness.error)}
+              onRetry={() => void readiness.refetch()}
+            />
+          )}
+          {readiness.data && (
+            <>
+              <p>
+                {readiness.data.ready
+                  ? 'Đã đủ điều kiện bắt đầu đóng quỹ.'
+                  : readiness.data.fund_status !== 'OPEN'
+                    ? `Quỹ hiện ở trạng thái ${readiness.data.fund_status}.`
+                    : 'Cần xử lý các mục sau trước khi bắt đầu đóng quỹ.'}
+              </p>
+              <p>Số dư hiện tại: {readiness.data.current_balance} VND</p>
+              {!!readiness.data.blockers.length && (
+                <ul>
+                  {readiness.data.blockers.map((blocker) => (
+                    <li key={blocker.kind}>
+                      {blocker.kind === 'BALANCE_NOT_ZERO'
+                        ? 'Số dư quỹ chưa bằng 0'
+                        : blocker.kind === 'CONTRIBUTIONS_OPEN'
+                          ? 'Khoản đóng góp còn mở'
+                          : blocker.kind === 'EXPENSES_OPEN'
+                            ? 'Khoản chi còn mở'
+                            : blocker.kind === 'REFUNDS_OPEN'
+                              ? 'Khoản hoàn tiền còn mở'
+                              : blocker.kind === 'PAYMENTS_OPEN'
+                                ? 'Thanh toán còn chờ xử lý'
+                                : blocker.kind === 'PAYMENT_WEBHOOKS_OPEN'
+                                  ? 'Webhook thanh toán còn cần đối soát'
+                                  : blocker.kind === 'BANK_TRANSFERS_REVIEW'
+                                    ? 'Chuyển khoản ngân hàng còn cần xem xét'
+                                    : 'Còn quy trình bàn giao Fund Holder'}
+                      : {blocker.count}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+      ) : (
+        <p>Danh sách điều kiện đóng quỹ chưa khả dụng trong chế độ dữ liệu hiện tại.</p>
+      )}
+      {owner && fund.status === 'OPEN' && action('closure-create', 'Bắt đầu chốt quỹ')}
+      {list.isPending && <p role="status">Đang tải đợt chốt…</p>}
+      {list.isError && (
+        <ContentState
+          state="error"
+          error={toDomainError(list.error)}
+          onRetry={() => void list.refetch()}
+        />
+      )}
+      {list.data?.pages.every((p) => !p.items.length) && <p>Chưa có đợt chốt.</p>}
+      {list.data?.pages
+        .flatMap((p) => p.items)
+        .map((item) => (
+          <article key={item.id} className={styles.record}>
+            <h3>
+              {labels[item.status]} ·{' '}
+              {new Date(item.requested_at).toLocaleString('vi-VN', { timeZone: trip.timezone })}
+            </h3>
+            <p>
+              Snapshot phiên bản {item.snapshot_finance_version} · Người yêu cầu:{' '}
+              {name(item.requested_by_user_id)}
+            </p>
+            <Button
+              disabled={editing}
+              aria-expanded={selected === item.id}
+              aria-controls={selected === item.id ? snapshotId : undefined}
+              onClick={() => {
+                setSelected(selected === item.id ? null : item.id);
+                setReviewed('');
+              }}
+            >
+              {selected === item.id ? 'Ẩn snapshot' : 'Xem snapshot'} · {item.id.slice(0, 8)}
+            </Button>
+            {selected === item.id && <div id={snapshotId}>{snapshot}</div>}
+          </article>
+        ))}
+      {list.hasNextPage && (
+        <Button disabled={list.isFetching} onClick={() => void list.fetchNextPage()}>
+          Tải thêm đợt chốt
+        </Button>
       )}
     </section>
   );

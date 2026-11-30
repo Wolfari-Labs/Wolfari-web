@@ -284,8 +284,16 @@ describe('trip map nearby suggestions', () => {
     });
     const router = mountMap(repository);
     try {
-      const list = await screen.findByRole('list');
-      const add = await within(list).findByRole('button', {
+      await screen.findByRole('list');
+      const search = screen.getByRole('searchbox', { name: 'Tìm địa điểm' });
+      fireEvent.change(search, { target: { value: 'x' } });
+      vi.useFakeTimers();
+      fireEvent.change(search, { target: { value: '' } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      vi.useRealTimers();
+      const add = within(screen.getByRole('list')).getByRole('button', {
         name: 'Chọn Gợi ý địa điểm 01',
       });
       await userEvent.click(add);
@@ -296,6 +304,7 @@ describe('trip map nearby suggestions', () => {
       expect(window.localStorage.length).toBe(0);
     } finally {
       router.dispose();
+      vi.useRealTimers();
     }
   });
 });

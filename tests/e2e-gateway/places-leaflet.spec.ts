@@ -4,6 +4,96 @@ import { mockPlan } from './plan-fixture';
 const tileZoom = (url: string) =>
   Number(/^\/v1\/tile\/osm-carto\/(\d+)\//.exec(new URL(url).pathname)?.[1]);
 
+test('HTTP mock: marker colors match the legend before and after viewing a place', async ({
+  page,
+  gateway,
+}) => {
+  test.skip(
+    process.env.WOLFARI_LEAFLET_TEST !== 'true',
+    'Needs a fake browser key and intercepted tiles.',
+  );
+  const trip = gateway.trips[0]!;
+  const { activities, selectedLocations } = await mockPlan(page, gateway);
+  const scheduledId = '77777777-1111-4111-8111-111111111111';
+  const candidateName = 'Công viên chưa chọn';
+  for (const location of [
+    { id: scheduledId, name: 'Điểm trong lịch', latitude: '16.061', longitude: '108.227' },
+    {
+      id: '77777777-2222-4222-8222-222222222222',
+      name: 'Điểm đã lưu',
+      latitude: '16.065',
+      longitude: '108.247',
+    },
+  ]) {
+    selectedLocations.push({
+      ...location,
+      trip_id: trip.id,
+      address: null,
+      provider: null,
+      provider_place_id: null,
+      source: 'MANUAL',
+      metadata: {},
+      fetched_at: null,
+    });
+  }
+  activities[0]!.selected_location_id = scheduledId;
+  activities[0]!.scheduled_date = '2026-11-01';
+  const tile = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aZfcAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await page.route('https://maps.geoapify.com/**', (route) =>
+    route.fulfill({ contentType: 'image/png', body: tile }),
+  );
+  await page.route('**/places/search?*', (route) =>
+    route.fulfill({
+      json: {
+        data: new URL(route.request().url()).searchParams.has('bbox')
+          ? [
+              {
+                id: 'unsaved-marker-legend-test',
+                name: candidateName,
+                coordinates: { latitude: 16.052, longitude: 108.206 },
+                selection_token: 'signed-test',
+                attribution: 'Wolfari',
+                source_dataset: 'golden',
+              },
+            ]
+          : [],
+        meta: { provider: 'WOLFARI', status: 'SUCCESS', stale: false, warnings: [] },
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page);
+  await page.goto(`/trips/${trip.id}/map`);
+
+  const legend = page.getByRole('group', { name: 'Chú thích bản đồ' });
+  const map = page.locator('.leaflet-container');
+  const candidatePin = map.getByTitle(candidateName, { exact: true });
+  for (const [name, status, color] of [
+    ['Điểm trong lịch', 'Trong lịch', 'rgb(31, 122, 82)'],
+    ['Điểm đã lưu', 'Đã chọn · Chưa xếp', 'rgb(104, 76, 224)'],
+    [candidateName, 'Chưa chọn', 'rgb(101, 110, 129)'],
+  ] as const) {
+    const dot = legend.getByText(status, { exact: true }).locator('i');
+    await expect(dot).toHaveCSS('background-color', color);
+    await expect(map.getByTitle(name, { exact: true })).toHaveCSS('background-color', color);
+  }
+  await expect(candidatePin).toHaveText('');
+  const unviewedShadow = await candidatePin.evaluate((pin) => getComputedStyle(pin).boxShadow);
+  await page
+    .locator('[data-region="place-list"]')
+    .getByRole('button', { name: /Công viên chưa chọn/ })
+    .click();
+  await expect(
+    page.getByRole('article', { name: `Đang chọn ${candidateName}` }).filter({ visible: true }),
+  ).toBeVisible();
+  await expect(candidatePin).toHaveCSS('background-color', 'rgb(101, 110, 129)');
+  await expect(candidatePin).not.toHaveCSS('box-shadow', unviewedShadow);
+  await expect(candidatePin).toHaveText('');
+});
+
 test('HTTP mock tiles failure: zoom and save a manual pin with real Leaflet', async ({
   page,
   gateway,
@@ -102,6 +192,8 @@ test('HTTP mock tiles failure: zoom and save a manual pin with real Leaflet', as
   await expect(page.getByRole('link', { name: 'Powered by Geoapify' })).toBeVisible();
   await expect(page.getByText('Chưa tải được một số ô bản đồ.', { exact: false })).toBeVisible();
   const map = page.locator('.leaflet-container');
+  await expect(map.locator('.leaflet-top.leaflet-right .leaflet-control-zoom-in')).toBeVisible();
+  await expect(map.locator('.leaflet-top.leaflet-right .leaflet-control-zoom-out')).toBeVisible();
   const draftPin = map.getByRole('img', { name: 'Pin chưa lưu' });
   const firstMapPoint = { x: 380, y: 85 };
   const secondMapPoint = { x: 420, y: 120 };
@@ -134,6 +226,12 @@ test('HTTP mock tiles failure: zoom and save a manual pin with real Leaflet', as
 
   await page.getByRole('button', { name: 'Phóng to bản đồ', exact: true }).click();
   const collapseMap = page.getByRole('button', { name: 'Thu nhỏ bản đồ', exact: true });
+  await expect(collapseMap).toBeVisible();
+  const daySelector = page.getByRole('combobox', { name: 'Ngày', exact: true });
+  await daySelector.press('Enter');
+  await expect(page.getByRole('option', { name: 'Ngày 1', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(daySelector).toBeFocused();
   await expect(collapseMap).toBeVisible();
   await map.click({ position: { x: 380, y: 64 } });
   await page.screenshot({ path: info.outputPath('leaflet-tile-failure.png'), fullPage: true });

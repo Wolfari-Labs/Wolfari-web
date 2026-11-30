@@ -187,16 +187,16 @@ test('Gateway DnD live: real receipts, suffix reset, persistent pool and unknown
       ends_at: null,
     });
   await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chưa xếp lịch', exact: true })).toBeVisible();
   await keyboardDrop(page, 'D pool', ['ArrowRight', 'ArrowDown']);
-  await expect(page.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chưa xếp lịch', exact: true })).toBeVisible();
   const afterPoolInsert = await readPlanAfterReload(page, tripId);
   expect(activity(afterPoolInsert, 'D pool').scheduled_date).toBe(day);
   // A full reload closes the side panel; reopen it before continuing the pool workflow.
   await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chưa xếp lịch', exact: true })).toBeVisible();
   await keyboardDrop(page, 'B middle', ['ArrowLeft']);
-  await expect(page.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chưa xếp lịch', exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('live-pool-after.png') });
   const afterPoolReturn = await readPlanAfterReload(page, tripId);
   expect(activity(afterPoolReturn, 'B middle').scheduled_date).toBeNull();
@@ -223,7 +223,7 @@ test('Gateway DnD live: real receipts, suffix reset, persistent pool and unknown
   await keyboardDrop(page, 'C last', ['ArrowUp'], { waitForOrderReceipt: false });
   await expect(page.getByText(/Chưa xác định thay đổi đã được lưu hay chưa/)).toBeVisible();
   const committed = await readPlanAfterReload(page, tripId);
-  await page.getByRole('button', { name: 'Tải lại để đối chiếu', exact: true }).click();
+  await page.getByRole('button', { name: 'Tải lại lịch trình', exact: true }).click();
   const retry = page.getByRole('button', { name: 'Thử lại đúng yêu cầu cũ', exact: true });
   await expect(retry).toBeEnabled();
   const replayRead = nextPlanRead(page);

@@ -1,4 +1,5 @@
 import { test, expect, login } from './gateway-fixture';
+import { openFinanceRowActions } from '../helpers/finance-row-actions';
 import AxeBuilder from '@axe-core/playwright';
 const tripId = '11111111-1111-4111-8111-111111111111',
   fundId = '77777777-1111-4111-8111-111111111111',
@@ -90,7 +91,9 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
   await page.goto(`/trips/${tripId}/fund`);
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
   await page.getByRole('button', { name: 'Hoàn tiền', exact: true }).click();
+  const openRefundActions = () => openFinanceRowActions(page, /^Thao tác hoàn tiền cho /);
   const run = async (label: string, reason?: string) => {
+    await openRefundActions();
     await page.getByRole('button', { name: label, exact: true }).click();
     if (reason) await page.getByLabel('Lý do thao tác', { exact: true }).fill(reason);
     await page.getByRole('button', { name: 'Xác nhận · ' + label, exact: true }).click();
@@ -100,6 +103,7 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
   };
   const create = async () => {
     await page.getByRole('button', { name: 'Tạo phương án hoàn tiền', exact: true }).click();
+    await expect(page.getByRole('searchbox', { name: 'Tìm khoản hoàn tiền' })).toHaveCount(0);
     await page.getByLabel('Người nhận hoàn tiền').selectOption(gateway.profile.id);
     await page.getByLabel('Số tiền hoàn VND').fill('100000');
     await page.getByLabel('Lý do hoàn tiền', { exact: true }).fill('Dư quỹ');
@@ -143,6 +147,7 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
   await page.getByRole('button', { name: 'Hoàn tiền', exact: true }).click();
   // BE-04: the reversal reason comes back from the API and is prefilled.
+  await openRefundActions();
   await page.getByRole('button', { name: 'Đảo hoàn tiền', exact: true }).click();
   await expect(page.getByLabel('Lý do đảo (đã yêu cầu trước đó)')).toHaveValue('Lý do đảo TEST');
   await expect(page.getByLabel('Lý do đảo (đã yêu cầu trước đó)')).toHaveAttribute('readonly', '');

@@ -532,7 +532,6 @@
   margin: 0 2px 10px;
 }
 
-.routeSelector select,
 .mapType button {
   height: 34px;
   border-radius: 5px;
@@ -541,27 +540,13 @@
 }
 @media (max-width: 768px) {
   /* mobile freeze: values before the font-size/radius normalisation (plan 2.1) */
-  .routeSelector select,
   .mapType button {
     border-radius: 12px;
   }
 }
 
-.routeSelector select {
+.routeSelector {
   min-width: 154px;
-  padding: 0 30px 0 14px;
-  border: 0;
-  appearance: none;
-  background: var(--color-action-primary);
-  color: var(--color-white);
-  font-weight: var(--weight-semibold);
-}
-.routeSelector option {
-  background: var(--color-white);
-  color: var(--color-ink);
-}
-.routeSelector svg {
-  color: white;
 }
 .filterSelect select {
   padding-right: 34px;
@@ -599,6 +584,18 @@
   overflow: hidden;
   border-radius: var(--radius-12);
   background: var(--color-pale);
+}
+
+/* Keep the zoom controls below the expand button in the upper-right corner. */
+.viewport :global(.leaflet-top.leaflet-right) {
+  top: 56px;
+  right: 12px;
+}
+
+.viewport :global(.leaflet-control-zoom) {
+  border: 0;
+  border-radius: var(--v2-radius-row);
+  box-shadow: var(--v2-shadow-card);
 }
 
 .googleMapCanvas {
@@ -787,6 +784,25 @@
 .unscheduledDot {
   border-color: var(--map-warning-line) !important;
   background: var(--map-warning);
+}
+
+.legend.runtimeLegend {
+  max-width: calc(100% - 32px);
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding-block: 5px;
+}
+
+.runtimeLegend .scheduledDot {
+  background: var(--v2-success-text);
+}
+
+.runtimeLegend .unscheduledDot {
+  background: var(--v2-violet-text);
+}
+
+.unselectedLegendDot {
+  background: var(--v2-muted);
 }
 
 .desktopPlaceCard {
@@ -2449,25 +2465,6 @@
     color: var(--v2-white);
   }
 
-  .routeSelector select {
-    height: 42px;
-    min-width: 0;
-    min-height: 42px;
-    padding: 0 40px 0 16px;
-    border: 0;
-    border-radius: var(--v2-radius-pill);
-    background: var(--v2-white);
-    color: var(--v2-ink);
-    font-family: var(--v2-font);
-    font-size: 13px;
-    font-weight: 700;
-    box-shadow: var(--v2-shadow-card), var(--v2-inset);
-  }
-
-  .routeSelector svg {
-    color: var(--v2-sub);
-  }
-
   .legend {
     top: auto;
     bottom: 16px;
@@ -2643,20 +2640,6 @@
     padding: 8px 12px;
   }
 
-  /* Leaflet zoom control moves to the right edge, under the "Hiển thị lịch trình" pill. */
-  .viewport :global(.leaflet-top.leaflet-left) {
-    top: 58px;
-    right: 6px;
-    left: auto;
-  }
-
-  .viewport :global(.leaflet-bar) {
-    overflow: hidden;
-    border: 0;
-    border-radius: var(--v2-radius-row);
-    box-shadow: var(--v2-shadow-card);
-  }
-
   .providerState {
     border-radius: var(--v2-radius-tile);
     box-shadow: var(--v2-shadow-card);
@@ -2790,6 +2773,11 @@
 }
 
 @media (max-width: 768px) {
+  .viewport :global(.leaflet-top.leaflet-right) {
+    top: 48px;
+    right: 6px;
+  }
+
   .expandableMapPanel:not(.mapPanelExpanded) {
     display: contents;
   }
@@ -2809,11 +2797,23 @@
   .mapPanelExpanded .mapToolbar {
     position: absolute;
     top: 18px;
-    right: auto;
+    right: 68px;
     left: 18px;
     z-index: 8;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .mapPanelExpanded .mapToolbar > * {
     pointer-events: auto;
+  }
+
+  .mapPanelExpanded .routeModeSelector,
+  .mapPanelExpanded .mapType {
+    margin-right: 0;
   }
 
   .mapPanelExpanded .viewport {

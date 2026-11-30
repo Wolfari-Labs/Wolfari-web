@@ -25,29 +25,29 @@
 .embeddedNotice p {
   margin: 8px 0 0;
 }
-/* V2 D/Map pin (Figma 875:7312/875:7314): white ring, gradient fill, amber when selected. */
+/* Fill communicates the itinerary status; an outer ring marks the place being viewed. */
 .pin {
   display: grid;
   place-items: center;
   border: 3px solid var(--v2-white, #fff);
-  background: var(--v2-gradient-violet, #6b4ee6);
+  background: var(--v2-muted);
   border-radius: 50%;
   box-shadow: 0 12px 14px rgb(92 122 199 / 18%);
   color: var(--v2-white, #fff);
   font-family: var(--v2-font, inherit);
   font-weight: 700;
 }
-.scheduled {
-  background: var(--v2-gradient-diagonal, #3c7be8);
-  color: white;
+.saved {
+  background: var(--map-saved-pin-fill, var(--v2-violet-text));
 }
-.selected {
-  background: linear-gradient(to bottom, #ffd66b, #f5a623);
+.scheduled {
+  background: var(--v2-success-text);
+}
+.viewed {
   box-shadow:
-    0 0 0 4px rgb(245 166 35 / 30%),
+    0 0 0 4px var(--map-viewed-pin-ring, var(--v2-blue)),
     0 12px 14px rgb(92 122 199 / 18%);
 }
-.selected:focus-visible,
 .pin:focus-visible {
   outline: 3px solid var(--focus-color, #006b92);
   outline-offset: 3px;
@@ -84,6 +84,6 @@
   place-items: center;
   border: 3px solid rgb(255 255 255 / 0.9);
   border-radius: 50%;
-  background: var(--v2-gradient-blue, #3c7be8);
-  box-shadow: 0 0 0 4px rgb(60 123 232 / 0.22);
+  background: var(--v2-muted);
+  box-shadow: 0 0 0 4px rgb(101 110 129 / 22%);
 }

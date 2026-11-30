@@ -28,16 +28,21 @@
 .preferences {
   position: relative;
   min-width: 0;
-  min-height: 713px;
   border-radius: 32px;
   background: white;
   box-shadow: var(--v2-shadow-card), var(--v2-inset);
 }
-.inbox {
+.inbox,
+.listViewport {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.inbox {
   padding: 20px 24px;
+}
+.listViewport {
+  container: notification-list / inline-size;
 }
 .toolbar {
   display: flex;
@@ -82,9 +87,10 @@
   list-style: none;
 }
 .row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 10px 14px;
   min-width: 0;
   min-height: 70px;
   padding: 12px 18px 12px 14px;
@@ -133,14 +139,17 @@
     0 6px 12px #ff6f5952;
 }
 .copy {
-  flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
-.copy strong {
+.title {
   display: block;
   font-size: 16px;
-  font-weight: 800;
+  font-weight: 400;
   line-height: 22px;
+}
+.row[data-unread] .title {
+  font-weight: 800;
 }
 .copy p {
   margin: 3px 0 0;
@@ -149,14 +158,29 @@
   font-weight: 600;
   line-height: 18px;
 }
-.row time {
+.copy .tripName {
+  display: block;
+  margin: 3px 0 0;
+  color: var(--v2-nav-text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.rowActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.rowActions time {
   color: var(--v2-muted);
   font-size: 12px;
   font-weight: 700;
   line-height: 16px;
   white-space: nowrap;
 }
-.invite {
+.rowAction {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -170,41 +194,49 @@
   font-weight: 800;
   line-height: 16px;
   text-decoration: none;
+  white-space: nowrap;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
 }
-.detail {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  clip-path: inset(50%);
-  overflow: hidden;
-}
-.detail:focus-visible {
-  position: static;
-  width: auto;
-  height: auto;
-  clip-path: none;
-}
-.unread {
+.markRead {
   display: grid;
   place-items: center;
-  width: 10px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
-  border: 0;
+  margin-inline-start: auto;
   padding: 0;
-  background: transparent;
+  border: 1.5px solid var(--v2-blue-text);
+  border-radius: 5px;
+  background: white;
   cursor: pointer;
 }
-.unread span {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #ff6f59;
+.markRead:hover:not(:disabled) {
+  background: var(--v2-sky);
 }
-.unread:focus-visible {
+.markRead:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rowAction:focus-visible,
+.markRead:focus-visible {
   outline: 2px solid #3c7be8;
   outline-offset: 5px;
+}
+@container notification-list (max-width: 590px) {
+  .row {
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: start;
+  }
+  .rowActions {
+    grid-column: 2;
+  }
+}
+@container notification-list (max-width: 340px) {
+  .rowActions {
+    grid-column: 1 / -1;
+  }
 }
 .preferences {
   display: flex;
@@ -287,16 +319,42 @@
   height: 160px;
   object-fit: contain;
 }
+@media (min-width: 769px) {
+  .page {
+    display: flex;
+    flex-direction: column;
+    /* The shell adds 16px above main and 24px below it. */
+    height: calc(100dvh - var(--desktop-header-height, 96px) - 40px);
+  }
+  .heading,
+  .toolbar,
+  .listViewport > *,
+  .preferences > :not(.mascot) {
+    flex-shrink: 0;
+  }
+  .columns {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .listViewport {
+    flex: 1;
+    min-height: 0;
+  }
+  .listViewport,
+  .preferences {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .mascot {
+    min-height: 0;
+  }
+}
 @media (max-width: 1200px) {
   .toolbar {
     align-items: flex-start;
     flex-direction: column;
-  }
-  .row {
-    flex-wrap: wrap;
-  }
-  .copy {
-    min-width: 160px;
   }
   .columns {
     grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
@@ -323,9 +381,6 @@
   }
   .filter.filter {
     padding: 8px 12px;
-  }
-  .row time {
-    margin-left: 58px;
   }
   .preferencesLink {
     text-align: center;

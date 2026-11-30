@@ -1,12 +1,14 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { chooseDropdownOption } from './helpers/select-dropdown';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation, useNavigationType } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SessionManagerProvider } from '../src/app/session-context';
 import { MembersRepositoryProvider } from '../src/features/members/repositories/members-context';
 import { InvitationPage } from '../src/features/members/InvitationPage';
 import { InvitationManagement } from '../src/features/members/InvitationManagement';
+import { TripListHero } from '../src/features/trips/components/TripListHero';
 import {
   PENDING_INVITATION_TTL_MS,
   captureInvitationToken,
@@ -107,9 +109,20 @@ function session(initial = 'authenticated') {
   };
 }
 function Location() {
-  return <output aria-label="route">{useLocation().pathname}</output>;
+  const { pathname, search } = useLocation();
+  const navigationType = useNavigationType();
+  return (
+    <output aria-label="route" data-navigation-type={navigationType}>
+      {pathname + search}
+    </output>
+  );
 }
-function mount(repo: InvitationRepository, child = <InvitationPage />, initial = 'authenticated') {
+function mount(
+  repo: InvitationRepository,
+  child = <InvitationPage />,
+  initial = 'authenticated',
+  path = '/invitations',
+) {
   const manager = session(initial);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -119,7 +132,7 @@ function mount(repo: InvitationRepository, child = <InvitationPage />, initial =
           invitation={repo}
           membership={{ listMembers: async () => ({ status: 'empty' }) }}
         >
-          <MemoryRouter initialEntries={['/invitations']}>
+          <MemoryRouter initialEntries={[path]}>
             <Location />
             {child}
           </MemoryRouter>
@@ -189,6 +202,36 @@ describe('join codes', () => {
       token: 'ABCD1234',
     });
     expect(sessionStorage.getItem(pendingKey)).toBeNull();
+  });
+  it('opens code entry from My Trips while another invitation can still be resumed', async () => {
+    invitationToken.open(token);
+    const repo = repository();
+    const user = userEvent.setup();
+    mount(
+      repo,
+      <Routes>
+        <Route path="/trips" element={<TripListHero viewerName={null} />} />
+        <Route path="/invitations" element={<InvitationPage />} />
+      </Routes>,
+      'authenticated',
+      '/trips',
+    );
+
+    const join = screen.getByRole('link', { name: 'Tham gia bằng mã' });
+    expect(join).toHaveAttribute('href', '/invitations?mode=code');
+    await user.click(join);
+    const field = screen.getByRole('textbox', { name: 'Mã mời' });
+    expect(invitationToken.read()).toBe(token);
+    expect(repo.previewInvitation).not.toHaveBeenCalled();
+
+    await user.type(field, 'abcd 1234');
+    await user.click(screen.getByRole('button', { name: 'Xem lời mời' }));
+    expect(await screen.findByRole('button', { name: 'Chấp nhận' })).toBeVisible();
+    expect(repo.previewInvitation).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ token: 'ABCD1234' }),
+    );
+    expect(screen.getByLabelText('route')).toHaveTextContent(/^\/invitations$/);
+    expect(screen.getByLabelText('route')).toHaveAttribute('data-navigation-type', 'REPLACE');
   });
   it('explains a wrong code and a wrong account differently on 404', async () => {
     const repo = repository();
@@ -260,9 +303,11 @@ describe('invitations waiting for my email', () => {
   it('lists them and joins by invitation_id with an Idempotency-Key', async () => {
     const repo = repository();
     mount(repo);
-    expect(await screen.findByText('Hội An')).toBeVisible();
-    expect(screen.getByText(/Thời gian chuyến đi: 12\/12\/2026 – 15\/12\/2026/)).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Tham gia' }));
+    const panel = within(screen.getByRole('region', { name: 'Lời mời đang chờ bạn' }));
+    expect(await panel.findByRole('heading', { name: 'Hội An' })).toBeVisible();
+    expect(panel.getByText('Thời gian')).toBeVisible();
+    expect(panel.getByText('12/12/2026 – 15/12/2026')).toBeVisible();
+    await userEvent.click(panel.getByRole('button', { name: 'Tham gia' }));
     await waitFor(() =>
       expect(screen.getByLabelText('route')).toHaveTextContent(`/trips/${previewTripId}`),
     );
@@ -324,8 +369,8 @@ describe('Owner group codes', () => {
     const trip = await ownerTrip();
     const repo = repository();
     mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
-    await userEvent.selectOptions(screen.getByLabelText('Số người dùng được'), '20');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
+    await chooseDropdownOption('Số người dùng được', 'Cả nhóm (tối đa 20 người)');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     expect(await screen.findByText('ABCD-1234')).toBeVisible();
     expect(screen.getByText(`${window.location.origin}/invitations#code=ABCD-1234`)).toBeVisible();
@@ -342,7 +387,7 @@ describe('Owner group codes', () => {
     const trip = await ownerTrip();
     const repo = repository();
     mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await screen.findByText('ABCD-1234');
     expect(vi.mocked(repo.createInvitation!).mock.calls[0]![0].intent).not.toHaveProperty(

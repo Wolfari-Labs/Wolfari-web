@@ -22,6 +22,7 @@ import { Input } from '../../shared/components/Input';
 import { Button } from '../../shared/components/Button';
 import { Select } from '../../shared/components/Select';
 import { Alert } from '../../shared/components/Alert';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { ContentState } from '../../shared/components/ContentState';
 import { Icon } from '../../shared/components/Icon';
 import styles from './MembersPage.module.css';
@@ -63,9 +64,10 @@ function date(value: string, timezone: string) {
     new Date(value),
   );
 }
-type PolicyFeedback =
-  | { readonly status: 'saved' }
-  | { readonly status: 'error' | 'conflict' | 'unknown'; readonly error: DomainError };
+type PolicyFeedback = {
+  readonly status: 'error' | 'conflict' | 'unknown';
+  readonly error: DomainError;
+};
 
 function PlanPolicyPanel({
   trip,
@@ -101,12 +103,7 @@ function PlanPolicyPanel({
         </div>
       </div>
       <form onSubmit={onSubmit}>
-        {feedback?.status === 'saved' && (
-          <Alert tone="success" live>
-            Đã xác nhận quyền mới từ dữ liệu chuyến đi.
-          </Alert>
-        )}
-        {feedback && feedback.status !== 'saved' && (
+        {feedback && (
           <Alert tone={feedback.status === 'conflict' ? 'warning' : 'error'} live>
             {feedback.status === 'conflict'
               ? 'Quyền chuyến đi đã thay đổi. Dữ liệu mới đã được tải lại; kiểm tra lựa chọn rồi lưu lại.'
@@ -121,24 +118,24 @@ function PlanPolicyPanel({
             )}
           </Alert>
         )}
-        <Select
+        <DropdownSelect<PlanEditPolicy>
           label="Ai có thể sửa lịch trình"
           value={policy}
           disabled={!available || pending || retryingUnknown}
-          onChange={(event) => {
-            const value = event.target.value;
-            if (value === 'OWNER_ONLY' || value === 'ALL_MEMBERS' || value === 'SELECTED_MEMBERS')
-              onChange(value);
-          }}
-        >
-          <option value="OWNER_ONLY">Chỉ chủ chuyến</option>
-          <option value="ALL_MEMBERS">Mọi thành viên đang hoạt động</option>
-          <option value="SELECTED_MEMBERS" disabled>
-            {trip.planEditPolicy === 'SELECTED_MEMBERS'
-              ? 'Đang áp dụng: thành viên được chọn · chưa thể chỉnh sửa'
-              : 'Thành viên được chọn · chưa khả dụng'}
-          </option>
-        </Select>
+          options={[
+            { value: 'OWNER_ONLY', label: 'Chỉ chủ chuyến' },
+            { value: 'ALL_MEMBERS', label: 'Mọi thành viên đang hoạt động' },
+            {
+              value: 'SELECTED_MEMBERS',
+              label:
+                trip.planEditPolicy === 'SELECTED_MEMBERS'
+                  ? 'Đang áp dụng: thành viên được chọn · chưa thể chỉnh sửa'
+                  : 'Thành viên được chọn · chưa khả dụng',
+              disabled: true,
+            },
+          ]}
+          onValueChange={onChange}
+        />
         {!available && (
           <Alert>
             {trip.archivedAt || trip.lifecycle === 'ARCHIVED'
@@ -683,7 +680,7 @@ function PreviewMembersPage() {
       ) {
         policyAttempt.current = null;
         setPolicyDraft(fresh.data.planEditPolicy);
-        setPolicyFeedback({ status: 'saved' });
+        setPolicyFeedback(null);
       } else {
         policyAttempt.current = intent;
         setPolicyFeedback({

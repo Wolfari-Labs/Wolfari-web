@@ -221,28 +221,6 @@
   width: 220px;
   margin-left: auto;
 }
-.categorySelect > div {
-  gap: 0;
-}
-.categorySelect > div > label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-.categorySelect select {
-  min-height: 44px;
-  border-radius: var(--radius-16);
-  padding-block: 6px;
-}
-@media (max-width: 768px) {
-  /* mobile freeze: values before the font-size/radius normalisation (plan 2.1) */
-  .categorySelect select {
-    border-radius: 18px;
-  }
-}
 .gatewayActions {
   grid-column: 6;
   grid-row: 1;
@@ -598,8 +576,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .groupHeading svg {
+  flex: none;
   transition: transform 160ms ease;
 }
 .groupHeading[aria-expanded='false'] svg {
@@ -815,19 +796,8 @@
   .categorySelect {
     width: auto;
     min-width: 165px;
+    max-width: 220px;
     margin-left: 0;
-  }
-
-  .categorySelect select {
-    min-height: 37px;
-    padding: 0 36px 0 16px;
-    border: 0;
-    border-radius: var(--v2-radius-pill);
-    background: var(--packing-v2-chip-field);
-    color: var(--v2-nav-text);
-    font-family: var(--v2-font);
-    font-size: 14px;
-    font-weight: 700;
   }
 
   /* Packing table (941:9721) */

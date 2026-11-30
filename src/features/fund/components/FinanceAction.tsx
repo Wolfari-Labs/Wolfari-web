@@ -1,13 +1,23 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import type { CommandDefinition, CommandSession } from '../../../shared/types/operations';
 import { unresolved } from '../../../shared/types/operations';
 import { Button } from '../../../shared/components/Button';
-import { Drawer } from '../../../shared/components/Drawer';
 import { Input } from '../../../shared/components/Input';
-import { Select } from '../../../shared/components/Select';
+import { Icon } from '../../../shared/components/Icon';
+import { DropdownSelect } from '../../../shared/components/DropdownSelect';
 import { Alert } from '../../../shared/components/Alert';
-import { ConfirmDialog } from '../../../shared/components/Ui';
 import { OperationStatus } from '../../../shared/components/OperationStatus';
+import { ConfirmDialog } from '../../../shared/components/Ui';
+import { FinanceDraftContext } from './FinanceDraftContext';
+import { FinanceListCreateButton, FinanceRowActionDetails } from './FinanceList';
 import styles from './FinanceRecords.module.css';
 
 export interface FinanceField {
@@ -38,8 +48,8 @@ function FileField({
   onValue: (value: string) => void;
   onBusy: (busy: boolean) => void;
 }) {
-  const [state, setState] = useState<{ tone: 'info' | 'error'; text: string } | null>(null);
-  const id = 'finance-file-' + field.key;
+  const [error, setError] = useState('');
+  const id = useId();
   return (
     <div>
       <label htmlFor={id}>{field.label}</label>
@@ -52,27 +62,22 @@ function FileField({
         onChange={async (e) => {
           const file = e.target.files?.[0];
           onValue('');
-          if (!file) return setState(null);
-          if (file.size > MAX_UPLOAD_BYTES)
-            return setState({ tone: 'error', text: 'Tệp vượt quá 10 MB.' });
+          setError('');
+          if (!file) return;
+          if (file.size > MAX_UPLOAD_BYTES) return setError('Tệp vượt quá 10 MB.');
           if (!field.upload) return;
           onBusy(true);
-          setState({ tone: 'info', text: 'Đang tải tệp lên…' });
           try {
             onValue(await field.upload(file));
-            setState({ tone: 'info', text: `Đã đính kèm ${file.name}.` });
           } catch {
-            setState({
-              tone: 'error',
-              text: 'Không tải được tệp. Chỉ nhận JPEG, PNG hoặc PDF tối đa 10 MB; thử lại.',
-            });
+            setError('Không tải được tệp. Chỉ nhận JPEG, PNG hoặc PDF tối đa 10 MB; thử lại.');
           } finally {
             onBusy(false);
           }
         }}
       />
       <p id={id + '-hint'}>{field.hint ?? 'JPEG, PNG hoặc PDF, tối đa 10 MB.'}</p>
-      {state && <p role={state.tone === 'error' ? 'alert' : 'status'}>{state.text}</p>}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
@@ -86,6 +91,7 @@ export function FinanceAction({
   children,
   payment = false,
   variant = 'outline',
+  createFormId,
 }: {
   label: string;
   session: CommandSession;
@@ -97,6 +103,7 @@ export function FinanceAction({
   /** true: MoMo Sandbox (test money); 'PAYOS': real money paid straight to the Holder. */
   payment?: boolean | 'PAYOS';
   variant?: 'outline' | 'primary';
+  createFormId?: string;
 }) {
   const [draft, setDraft] = useState<{
     definition: CommandDefinition;
@@ -106,178 +113,268 @@ export function FinanceAction({
     [error, setError] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const actionRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const inlineFormId = useId();
+  const formId = createFormId ?? inlineFormId;
+  const scope = useContext(FinanceDraftContext);
+  const setActiveId = scope?.setActiveId;
+  const setUploadInProgress = scope?.setUploadInProgress;
+  const formOpen = draft !== null && (!scope || scope.activeId === formId);
+  const anotherDraftOpen = !!scope?.activeId && scope.activeId !== formId;
   useEffect(() => {
-    if (!draft) return;
+    if (!formOpen) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [draft]);
+  }, [formOpen]);
+  useEffect(() => {
+    if (!formOpen) return;
+    return () => setActiveId?.(null);
+  }, [formOpen, setActiveId]);
+  useEffect(() => {
+    if (!formOpen || !uploading) return;
+    setUploadInProgress?.(true);
+    return () => setUploadInProgress?.(false);
+  }, [formOpen, uploading, setUploadInProgress]);
+  useEffect(() => {
+    if (!formOpen) return;
+    headingRef.current?.focus();
+    return () => {
+      const rowTrigger = actionRef.current
+        ?.closest('[data-finance-action-menu]')
+        ?.querySelector<HTMLButtonElement>('[data-finance-action-toggle]');
+      if (rowTrigger) {
+        window.requestAnimationFrame(() => {
+          if (rowTrigger.isConnected) rowTrigger.focus();
+        });
+        return;
+      }
+      const trigger = triggerRef.current;
+      if (trigger?.disabled) actionRef.current?.focus();
+      else trigger?.focus();
+    };
+  }, [formOpen]);
   const op = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const blocked = op.busy || unresolved(op);
+  useEffect(() => {
+    if (formOpen && submitted && op.state === 'SUCCEEDED' && !op.busy) {
+      setDiscard(false);
+      setDraft(null);
+    }
+  }, [formOpen, submitted, op.state, op.busy]);
   const close = () => {
-    if (!op.busy) setDiscard(true);
+    if (op.busy || uploading) return;
+    if (
+      createFormId &&
+      !submitted &&
+      fields.every((field) => (draft?.values[field.key] ?? '') === (field.initial ?? ''))
+    ) {
+      setDraft(null);
+    } else {
+      setDiscard(true);
+    }
   };
+  const Trigger = createFormId ? FinanceListCreateButton : Button;
+
   return (
-    <>
-      <Button
-        variant={variant}
-        disabled={disabled || blocked}
-        onClick={() => {
-          setError('');
-          setSubmitted(false);
-          setDraft({
-            definition: structuredClone(definition),
-            values: Object.fromEntries(fields.map((f) => [f.key, f.initial ?? ''])),
-          });
-        }}
-      >
-        {label}
-      </Button>
-      <Drawer open={draft !== null} label={label} onDismiss={close} side="center">
-        {draft && (
-          <form
-            className={styles.form}
-            aria-label={label}
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (blocked || disabled || submitted) return;
-              setError('');
-              try {
-                const body = { ...draft.definition.body };
-                for (const field of fields) {
-                  const value = field.readOnly
-                    ? (draft.values[field.key] ?? '')
-                    : (draft.values[field.key]?.trim() ?? '');
-                  if (field.omitWhenEmpty && !value) continue;
-                  if (field.type === 'checkbox') {
-                    if (value === 'true') body[field.key] = true;
-                    continue;
+    <div
+      ref={actionRef}
+      className={styles.action}
+      data-expanded={formOpen}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || !formOpen || discard) return;
+        event.stopPropagation();
+        close();
+      }}
+    >
+      {(!createFormId || !formOpen) && (
+        <Trigger
+          ref={triggerRef}
+          variant={createFormId ? 'primary' : variant}
+          icon={createFormId && <Icon name="plus" size={18} />}
+          disabled={formOpen ? op.busy || uploading : disabled || blocked || anotherDraftOpen}
+          aria-expanded={formOpen}
+          aria-controls={formOpen ? formId : undefined}
+          onClick={() => {
+            if (formOpen) {
+              close();
+              return;
+            }
+            setError('');
+            setDiscard(false);
+            setSubmitted(false);
+            setActiveId?.(formId);
+            setDraft({
+              definition: structuredClone(definition),
+              values: Object.fromEntries(fields.map((f) => [f.key, f.initial ?? ''])),
+            });
+          }}
+        >
+          {label}
+        </Trigger>
+      )}
+      {formOpen && (
+        <FinanceRowActionDetails>
+          <section className={styles.inlineForm} id={formId} aria-labelledby={`${formId}-title`}>
+            <h3 id={`${formId}-title`} ref={headingRef} tabIndex={-1}>
+              {label}
+            </h3>
+            <form
+              className={styles.form}
+              aria-label={label}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (blocked || disabled || submitted) return;
+                setError('');
+                try {
+                  const body = { ...draft.definition.body };
+                  for (const field of fields) {
+                    const value = field.readOnly
+                      ? (draft.values[field.key] ?? '')
+                      : (draft.values[field.key]?.trim() ?? '');
+                    if (field.omitWhenEmpty && !value) continue;
+                    if (field.type === 'checkbox') {
+                      if (value === 'true') body[field.key] = true;
+                      continue;
+                    }
+                    body[field.key] =
+                      field.type === 'datetime-local' && value
+                        ? new Date(value).toISOString()
+                        : value || null;
                   }
-                  body[field.key] =
-                    field.type === 'datetime-local' && value
-                      ? new Date(value).toISOString()
-                      : value || null;
+                  setSubmitted(true);
+                  await session.submit({ ...draft.definition, body });
+                } catch (cause) {
+                  setSubmitted(false);
+                  setError(cause instanceof Error ? cause.message : 'Không thể gửi yêu cầu.');
                 }
-                setSubmitted(true);
-                await session.submit({ ...draft.definition, body });
-                if (session.getSnapshot().state === 'SUCCEEDED') setDraft(null);
-              } catch (cause) {
-                setSubmitted(false);
-                setError(cause instanceof Error ? cause.message : 'Không thể gửi yêu cầu.');
-              }
-            }}
-          >
-            <p>
-              {payment === 'PAYOS'
-                ? 'payOS — chuyển tiền thật, vào thẳng tài khoản của người giữ quỹ. Trang payOS có thể hiện số tài khoản ảo của payOS (ví dụ LOCC…); tiền vẫn về tài khoản đó. Tạo link chưa phải đã thanh toán: khoản đóng chỉ được xác nhận khi hệ thống nhận được tiền.'
-                : payment
-                  ? 'MoMo Sandbox — không chuyển tiền thật. Thành công của yêu cầu không đồng nghĩa khoản đóng đã được ghi nhận.'
-                  : 'Ứng dụng chỉ ghi nhận, không tự chuyển tiền.'}{' '}
-              {description}
-            </p>
-            <OperationStatus session={session} />
-            {error && (
-              <Alert tone="error" live>
-                {error}
-              </Alert>
-            )}
-            {fields.map((field) =>
-              field.type === 'checkbox' ? (
-                <label key={field.key}>
-                  <input
-                    type="checkbox"
-                    checked={draft.values[field.key] === 'true'}
+              }}
+            >
+              {payment === 'PAYOS' && (
+                <p>payOS chuyển tiền thật vào thẳng tài khoản của người giữ quỹ.</p>
+              )}
+              {payment === true && <p>MoMo Sandbox dùng để thử nghiệm.</p>}
+              {description && <p>{description}</p>}
+              {submitted && (
+                <OperationStatus session={session} issuesOnly showCheckResult={false} />
+              )}
+              {error && (
+                <Alert tone="error" live>
+                  {error}
+                </Alert>
+              )}
+              {fields.map((field) =>
+                field.type === 'checkbox' ? (
+                  <label key={field.key}>
+                    <input
+                      type="checkbox"
+                      checked={draft.values[field.key] === 'true'}
+                      disabled={blocked || submitted}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          values: { ...draft.values, [field.key]: e.target.checked ? 'true' : '' },
+                        })
+                      }
+                    />{' '}
+                    {field.label}
+                  </label>
+                ) : field.type === 'file' ? (
+                  <FileField
+                    key={field.key}
+                    field={field}
+                    disabled={blocked || submitted || uploading}
+                    onBusy={setUploading}
+                    onValue={(value) =>
+                      setDraft((current) =>
+                        current
+                          ? { ...current, values: { ...current.values, [field.key]: value } }
+                          : current,
+                      )
+                    }
+                  />
+                ) : field.options ? (
+                  <DropdownSelect
+                    key={field.key}
+                    label={field.label}
+                    placeholder="Chưa chọn"
+                    required={field.required ?? false}
+                    value={draft.values[field.key] ?? ''}
                     disabled={blocked || submitted}
+                    onValueChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        values: { ...draft.values, [field.key]: value },
+                      })
+                    }
+                    options={[{ value: '', label: 'Chưa chọn' }, ...field.options]}
+                  />
+                ) : (
+                  <Input
+                    key={field.key}
+                    label={field.label}
+                    type={field.type ?? 'text'}
+                    required={field.required ?? false}
+                    maxLength={field.maxLength}
+                    readOnly={field.readOnly ?? false}
+                    value={draft.values[field.key] ?? ''}
+                    disabled={blocked}
                     onChange={(e) =>
                       setDraft({
                         ...draft,
-                        values: { ...draft.values, [field.key]: e.target.checked ? 'true' : '' },
+                        values: { ...draft.values, [field.key]: e.target.value },
                       })
                     }
-                  />{' '}
-                  {field.label}
-                </label>
-              ) : field.type === 'file' ? (
-                <FileField
-                  key={field.key}
-                  field={field}
-                  disabled={blocked || submitted || uploading}
-                  onBusy={setUploading}
-                  onValue={(value) =>
-                    setDraft((current) =>
-                      current
-                        ? { ...current, values: { ...current.values, [field.key]: value } }
-                        : current,
-                    )
-                  }
-                />
-              ) : field.options ? (
-                <Select
-                  key={field.key}
-                  label={field.label}
-                  required={field.required ?? false}
-                  value={draft.values[field.key] ?? ''}
-                  disabled={blocked || submitted}
-                  onChange={(e) =>
-                    setDraft({ ...draft, values: { ...draft.values, [field.key]: e.target.value } })
-                  }
+                  />
+                ),
+              )}
+              {children}
+              <div className={styles.actions}>
+                <Button type="submit" disabled={disabled || blocked || submitted || uploading}>
+                  Xác nhận · {label}
+                </Button>
+                <Button
+                  ref={closeRef}
+                  variant="plain"
+                  disabled={op.busy || uploading}
+                  onClick={close}
                 >
-                  <option value="">Chưa chọn</option>
-                  {field.options.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <Input
-                  key={field.key}
-                  label={field.label}
-                  type={field.type ?? 'text'}
-                  required={field.required ?? false}
-                  maxLength={field.maxLength}
-                  readOnly={field.readOnly ?? false}
-                  value={draft.values[field.key] ?? ''}
-                  disabled={blocked}
-                  onChange={(e) =>
-                    setDraft({ ...draft, values: { ...draft.values, [field.key]: e.target.value } })
-                  }
-                />
-              ),
+                  {createFormId ? 'Quay lại' : 'Đóng biểu mẫu'}
+                </Button>
+              </div>
+              {submitted && op.state === 'FAILED' && (
+                <p>
+                  Dữ liệu hoặc quyền có thể đã thay đổi. Đóng biểu mẫu, tải lại rồi mở lại để dùng
+                  phiên bản mới.
+                </p>
+              )}
+            </form>
+            {discard && (
+              <ConfirmDialog
+                open
+                returnFocusRef={closeRef}
+                title="Đóng biểu mẫu?"
+                description="Bỏ bản nháp đang nhập. Yêu cầu đã gửi vẫn được giữ để đối soát, không bị hủy."
+                cancelLabel="Tiếp tục nhập"
+                confirmLabel="Đóng biểu mẫu"
+                disabled={op.busy || uploading}
+                onCancel={() => setDiscard(false)}
+                onConfirm={() => {
+                  setDiscard(false);
+                  setDraft(null);
+                }}
+              />
             )}
-            {children}
-            <div className={styles.actions}>
-              <Button type="submit" disabled={disabled || blocked || submitted || uploading}>
-                Xác nhận · {label}
-              </Button>
-              <Button variant="plain" disabled={op.busy} onClick={close}>
-                Đóng biểu mẫu
-              </Button>
-            </div>
-            {op.state === 'FAILED' && (
-              <p>
-                Dữ liệu hoặc quyền có thể đã thay đổi. Đóng biểu mẫu, tải lại rồi mở lại để dùng
-                phiên bản mới.
-              </p>
-            )}
-          </form>
-        )}
-      </Drawer>
-      <ConfirmDialog
-        open={discard}
-        title="Đóng biểu mẫu?"
-        description="Bỏ bản nháp đang nhập. Yêu cầu đã gửi vẫn được giữ để đối soát, không bị hủy."
-        cancelLabel="Tiếp tục nhập"
-        confirmLabel="Đóng biểu mẫu"
-        onCancel={() => setDiscard(false)}
-        onConfirm={() => {
-          setDiscard(false);
-          setDraft(null);
-        }}
-      />
-    </>
+          </section>
+        </FinanceRowActionDetails>
+      )}
+    </div>
   );
 }

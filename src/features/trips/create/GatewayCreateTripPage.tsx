@@ -5,22 +5,25 @@ import { useTripRepository } from '../repositories/repository-context';
 import type { CreateTripIntent } from '../repositories/trip.repository';
 import { Button } from '../../../shared/components/Button';
 import { Input } from '../../../shared/components/Input';
-import { VietnameseDateInput } from '../../../shared/components/VietnameseDateInput';
-import { Select } from '../../../shared/components/Select';
+import { DropdownSelect } from '../../../shared/components/DropdownSelect';
 import { Textarea } from '../../../shared/components/Textarea';
 import { Alert } from '../../../shared/components/Alert';
 import { Icon } from '../../../shared/components/Icon';
 import { browserStorage, createStorageFallback } from '../../../shared/lib/browser-storage';
-import { validCalendarDate, nextCalendarDate } from '../../../shared/lib/calendar';
+import { nextCalendarDate } from '../../../shared/lib/calendar';
 import { localTimeToIso } from '../../plan/model/plan-draft';
 import { validTripBudget, validTripTimezone } from '../model/trip-metadata';
 import { CreateTripSuccess } from './CreateTripSuccess';
+import { CreateTripDates } from './CreateTripDates';
+import { validateCreateTripDates } from './create-trip';
 import {
   GatewayCreateTripCover,
   resolveGatewayCoverFile,
   type GatewayCoverChoice,
 } from './GatewayCreateTripCover';
 import { TripDestinationMobilePreview, TripDestinationPreview } from './TripDestinationPreview';
+import { TripDestinationField } from './TripDestinationField';
+import type { DestinationSuggestion } from './destination-autocomplete';
 import banner from '../../../shared/assets/figma/32882.svg';
 import styles from './CreateTripPage.module.css';
 
@@ -41,17 +44,18 @@ type DraftErrors = Partial<
 const BASIC_FIELDS = ['name', 'startDate', 'endDate', 'timezone'] as const;
 
 const CUSTOM_TIMEZONE = '__custom__';
-const TIMEZONE_PRESETS = [
+const TIMEZONE_OPTIONS = [
   { value: 'Asia/Ho_Chi_Minh', label: 'Việt Nam — UTC+07:00' },
   { value: 'Asia/Bangkok', label: 'Thái Lan — UTC+07:00' },
   { value: 'Asia/Singapore', label: 'Singapore — UTC+08:00' },
   { value: 'Asia/Tokyo', label: 'Nhật Bản — UTC+09:00' },
   { value: 'Asia/Seoul', label: 'Hàn Quốc — UTC+09:00' },
   { value: 'UTC', label: 'UTC — UTC+00:00' },
+  { value: CUSTOM_TIMEZONE, label: 'Múi giờ khác — nhập mã IANA' },
 ] as const;
 
 function timezonePreset(value: string) {
-  return TIMEZONE_PRESETS.some((preset) => preset.value === value) ? value : CUSTOM_TIMEZONE;
+  return TIMEZONE_OPTIONS.some((option) => option.value === value) ? value : CUSTOM_TIMEZONE;
 }
 
 function validateDraft(draft: Draft): DraftErrors {
@@ -61,16 +65,12 @@ function validateDraft(draft: Draft): DraftErrors {
   else if (name.length > 200) errors.name = 'Tên chuyến đi không được vượt quá 200 ký tự.';
   if (draft.description.length > 500)
     errors.description = 'Mô tả ngắn không được vượt quá 500 ký tự.';
-  if (!validCalendarDate(draft.startDate)) errors.startDate = 'Vui lòng chọn ngày đi hợp lệ.';
-  if (!validCalendarDate(draft.endDate)) errors.endDate = 'Vui lòng chọn ngày về hợp lệ.';
-  else if (validCalendarDate(draft.startDate) && draft.endDate < draft.startDate)
-    errors.endDate = 'Ngày về không thể trước ngày đi.';
   if (!validTripTimezone(draft.timezone)) {
     errors.timezone = 'Vui lòng nhập múi giờ IANA hợp lệ.';
   }
   if (draft.budgetAmount.trim() && !validTripBudget(draft.budgetAmount.trim()))
     errors.budgetAmount = 'Ngân sách phải là số nguyên từ 1 đến 999.999.999.999 ₫.';
-  return errors;
+  return { ...errors, ...validateCreateTripDates(draft) };
 }
 
 function focusFirstError(errors: DraftErrors) {
@@ -146,6 +146,7 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
     }
   }
   const [draft, setDraft] = useState(initial.current.draft);
+  const [selectedDestination, setSelectedDestination] = useState<DestinationSuggestion | null>(null);
   const [intent, setIntent] = useState(initial.current.intent);
   const [mobileStep, setMobileStep] = useState<1 | 2>(initial.current.intent ? 2 : 1);
   const [customCover, setCustomCover] = useState<File | null>(null);
@@ -175,6 +176,7 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
   const resetDraft = () => {
     setCreated(null);
     setDraft(empty());
+    setSelectedDestination(null);
     setCustomCover(null);
     setCoverFailed(false);
     setIntent(null);
@@ -207,9 +209,14 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
     const next = { ...draft, [field]: value };
     setDraft(next);
     setErrors((current) => {
-      if (!(field in current)) return current;
+      const affectsDates = field === 'startDate' || field === 'endDate' || field === 'timezone';
+      if (!(field in current) && !affectsDates) return current;
       const next = { ...current };
       delete next[field as keyof DraftErrors];
+      if (affectsDates) {
+        delete next.startDate;
+        delete next.endDate;
+      }
       return next;
     });
     setMessage('');
@@ -218,6 +225,11 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
   const selectedTimezonePreset = timezonePreset(draft.timezone);
   const customTimezone = selectedTimezonePreset === CUSTOM_TIMEZONE;
   const locked = busy || !!intent || !!created || initial.current.invalid;
+  const editDestination = (value: string, suggestion: DestinationSuggestion | null = null) => {
+    if (locked) return;
+    setSelectedDestination(suggestion);
+    edit('destination', value);
+  };
   const coverChoice = customCover ?? draft.coverPreset;
   const perPerson =
     draft.expectedMembers > 1 && validTripBudget(draft.budgetAmount)
@@ -422,72 +434,34 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
                 error={errors.name}
                 onChange={(e) => edit('name', e.target.value)}
               />
-              <div className={styles.destinationField}>
-                <label htmlFor="gateway-create-trip-destination">Điểm đến chính</label>
-                <div className={styles.destinationInput}>
-                  <span className={styles.fieldChip} aria-hidden="true">
-                    <Icon name="search" size={18} />
-                  </span>
-                  <input
-                    id="gateway-create-trip-destination"
-                    value={draft.destination}
-                    placeholder="Bạn muốn đi đâu?"
-                    maxLength={200}
-                    aria-describedby="gateway-create-trip-destination-hint"
-                    onChange={(event) => edit('destination', event.target.value)}
-                  />
-                </div>
-                <small
-                  id="gateway-create-trip-destination-hint"
-                  className={styles.gatewayDestinationHint}
-                >
-                  Điểm đến chỉ dùng để xem gợi ý.
-                </small>
-              </div>
-              <div className={styles.dates}>
-                <VietnameseDateInput
-                  id="gateway-create-trip-startDate"
-                  label="Ngày đi"
-                  pickerLabel="Lịch khởi hành"
-                  value={draft.startDate}
-                  required
-                  error={errors.startDate}
-                  onValueChange={(value) => edit('startDate', value)}
-                />
-                <VietnameseDateInput
-                  id="gateway-create-trip-endDate"
-                  label="Ngày về"
-                  pickerLabel="Lịch kết thúc"
-                  value={draft.endDate}
-                  min={draft.startDate}
-                  required
-                  error={errors.endDate}
-                  onValueChange={(value) => edit('endDate', value)}
-                />
-              </div>
-              <Select
+              <TripDestinationField
+                id="gateway-create-trip-destination"
+                value={draft.destination}
+                disabled={locked}
+                onChange={editDestination}
+                onSelect={(suggestion) => editDestination(suggestion.name, suggestion)}
+              />
+              <CreateTripDates
+                idPrefix="gateway-create-trip"
+                dates={draft}
+                errors={errors}
+                disabled={locked}
+                onChange={edit}
+              />
+              <DropdownSelect
                 id="gateway-create-trip-timezone"
                 label="Múi giờ"
                 hint="Chọn múi giờ thường dùng hoặc chọn múi giờ khác để nhập mã IANA."
+                options={TIMEZONE_OPTIONS}
                 value={selectedTimezonePreset}
                 required
+                disabled={locked}
                 error={!customTimezone ? errors.timezone : undefined}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  if (next === CUSTOM_TIMEZONE) {
-                    edit('timezone', customTimezone ? draft.timezone : '');
-                  } else {
-                    edit('timezone', next);
-                  }
+                onValueChange={(next) => {
+                  if (next !== CUSTOM_TIMEZONE) edit('timezone', next);
+                  else if (!customTimezone) edit('timezone', '');
                 }}
-              >
-                {TIMEZONE_PRESETS.map((preset) => (
-                  <option key={preset.value} value={preset.value}>
-                    {preset.label}
-                  </option>
-                ))}
-                <option value={CUSTOM_TIMEZONE}>Múi giờ khác — nhập mã IANA</option>
-              </Select>
+              />
               {customTimezone && (
                 <Input
                   id="gateway-create-trip-timezone-custom"
@@ -576,6 +550,7 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
                 <Button
                   type="button"
                   variant="plain"
+                  className={styles.discardAction}
                   disabled={locked}
                   onClick={() => {
                     resetDraft();
@@ -584,7 +559,9 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
                 >
                   Bỏ bản nháp
                 </Button>
-                <Link to={paths.trips}>Hủy</Link>
+                <Link to={paths.trips} className={styles.cancelAction}>
+                  Hủy
+                </Link>
                 <Button
                   ref={createActionRef}
                   type="submit"
@@ -599,7 +576,8 @@ export function GatewayCreateTripPage({ actorId }: { actorId: string }) {
           </div>
           <TripDestinationPreview
             destination={draft.destination}
-            onSelect={(name) => edit('destination', name)}
+            selectedPlace={selectedDestination}
+            onSelect={editDestination}
             label="Bản đồ điểm đến"
             disabled={locked}
           />

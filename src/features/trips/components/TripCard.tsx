@@ -4,7 +4,6 @@ import type { TripLifecycle, TripListItem } from '../model/trip-list';
 import { tripDateLabel } from '../model/trip-list-query';
 import { ActionMenu } from '../../../shared/components/Ui';
 import { Icon } from '../../../shared/components/Icon';
-import mascot from '../../../shared/assets/wolfi/wolfi-wave.webp';
 import styles from './TripCard.module.css';
 import { useTripCoverImage } from '../hooks/use-trip-cover-image';
 
@@ -30,17 +29,15 @@ function tripDayProgress(trip: TripListItem, now = new Date()) {
   return { current, total };
 }
 
-/** Web v2 W/Trip card (Figma 932:6935) and the featured card of W02 (932:6959). */
-export function TripCard({ trip, featured }: { trip: TripListItem; featured: boolean }) {
+export function TripCard({ trip }: { trip: TripListItem }) {
   const navigate = useNavigate();
   const cover = trip.presentation.cover;
   const coverImage = useTripCoverImage(trip.id, trip.presentation.coverAvailable);
   const owner = trip.currentMembership.role === 'OWNER';
   const members = trip.presentation.memberCount;
-  const progress = featured ? tripDayProgress(trip) : null;
+  const progress = tripDayProgress(trip);
   return (
-    <article className={`${styles.card} ${featured ? styles.featured : ''}`} data-trip-id={trip.id}>
-      {featured && <img className={styles.mascot} src={mascot} alt="" aria-hidden="true" />}
+    <article className={styles.card} data-trip-id={trip.id}>
       <Link
         to={paths.trip(trip.id)}
         className={styles.link}
@@ -58,15 +55,8 @@ export function TripCard({ trip, featured }: { trip: TripListItem; featured: boo
           </span>
         </div>
         <div className={styles.body}>
-          <h2>{trip.name}</h2>
-          {featured ? (
-            <p className={styles.featuredMeta}>
-              {tripDateLabel(trip)}
-              {members !== null && ` · ${members} thành viên`}
-              {' · '}
-              <span>{owner ? 'Chủ chuyến' : 'Thành viên'}</span>
-            </p>
-          ) : (
+          <div className={styles.details}>
+            <h2>{trip.name}</h2>
             <div className={styles.metadata}>
               <span>
                 <Icon name="calendar" size={15} strokeWidth={2} />
@@ -78,35 +68,24 @@ export function TripCard({ trip, featured }: { trip: TripListItem; featured: boo
                   {members} người
                 </span>
               )}
-            </div>
-          )}
-          {progress && (
-            <div className={styles.progress}>
-              <span className={styles.track} aria-hidden="true">
-                <span style={{ width: `${(progress.current / progress.total) * 100}%` }} />
-              </span>
-              <span>
-                Ngày {progress.current}/{progress.total}
+              <span className={styles.role} data-owner={owner}>
+                {owner ? 'Chủ chuyến' : 'Thành viên'}
               </span>
             </div>
-          )}
-          <div className={styles.footer}>
-            {featured ? (
-              <span className={styles.open}>
-                Mở chuyến đi
-                <Icon name="chevronRight" size={18} strokeWidth={2.2} />
-              </span>
-            ) : (
-              <>
-                <span className={styles.role} data-owner={owner}>
-                  {owner ? 'Chủ chuyến' : 'Thành viên'}
+            {progress && (
+              <div className={styles.progress}>
+                <span className={styles.track} aria-hidden="true">
+                  <span style={{ width: `${(progress.current / progress.total) * 100}%` }} />
                 </span>
-                <span className={styles.go} aria-hidden="true">
-                  <Icon name="chevronRight" size={18} strokeWidth={2.2} />
+                <span>
+                  Ngày {progress.current}/{progress.total}
                 </span>
-              </>
+              </div>
             )}
           </div>
+          <span className={styles.go} aria-hidden="true">
+            <Icon name="chevronRight" size={18} strokeWidth={2.2} />
+          </span>
         </div>
       </Link>
       <div className={styles.more}>

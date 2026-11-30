@@ -1,11 +1,21 @@
-import { useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useContext, useEffect, useId, useState } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { Expense, FundRuntime, RuntimeFund } from '../model/runtime-fund';
 import type { TripDetailViewModel } from '../../trips/model/trip-detail';
 import { FinanceAction, type FinanceField } from './FinanceAction';
+import { FinanceDraftContext } from './FinanceDraftContext';
+import {
+  FinanceList,
+  FinanceListFilters,
+  FinanceRecordHeader,
+  FinanceRowActionDetails,
+  FinanceRowActions,
+  matchesFinanceSearch,
+} from './FinanceList';
 import type { FinanceCommandKind } from '../../../shared/types/operations';
 import { Button } from '../../../shared/components/Button';
-import { Select } from '../../../shared/components/Select';
+import { Icon } from '../../../shared/components/Icon';
+import { DropdownSelect } from '../../../shared/components/DropdownSelect';
 import { ContentState } from '../../../shared/components/ContentState';
 import { toDomainError } from '../../../shared/lib/runtime-validation';
 import { Badge } from '../../../shared/components/Ui';
@@ -25,17 +35,115 @@ const statuses = {
   REJECTED: 'Đã từ chối',
   REVERSED: 'Đã đảo',
 };
+
+function ExpenseReceipt({
+  actor,
+  tripId,
+  expense,
+  loadReceipt,
+}: {
+  actor: string;
+  tripId: string;
+  expense: Expense;
+  loadReceipt: NonNullable<FundRuntime['expenseReceipt']>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [preview, setPreview] = useState<{ file: Blob; url: string } | null>(null);
+  const id = useId();
+  const receipt = useQuery({
+    queryKey: [
+      'finance',
+      actor,
+      tripId,
+      'expense-receipt',
+      open ? expense.id : null,
+      expense.version,
+    ],
+    queryFn: ({ signal }) => loadReceipt(expense.id, signal),
+    enabled: open,
+    gcTime: 0,
+  });
+  const file = receipt.data;
+  useEffect(() => {
+    if (!open || !file) return;
+    const url = URL.createObjectURL(file);
+    setPreview({ file, url });
+    return () => URL.revokeObjectURL(url);
+  }, [open, file]);
+  const url = preview?.file === file ? preview?.url : undefined;
+
+  return (
+    <div>
+      <Button
+        variant="plain"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => {
+          if (open) setPreview(null);
+          setOpen(!open);
+        }}
+      >
+        {open ? 'Ẩn chứng từ' : 'Xem chứng từ'}
+      </Button>
+      {open && (
+        <FinanceRowActionDetails>
+          <section
+            id={id}
+            className={styles.receiptPreview}
+            aria-label={`Chứng từ ${expense.title}`}
+          >
+            <Button
+              variant="plain"
+              onClick={() => {
+                setPreview(null);
+                setOpen(false);
+              }}
+            >
+              Ẩn chứng từ
+            </Button>
+            {receipt.isError ? (
+              <ContentState
+                state="error"
+                error={toDomainError(receipt.error)}
+                onRetry={() => void receipt.refetch()}
+              />
+            ) : file && url ? (
+              <>
+                {file.type === 'application/pdf' ? (
+                  <iframe src={url} title={`Chứng từ của ${expense.title}`} />
+                ) : (
+                  <img src={url} alt={`Chứng từ của ${expense.title}`} />
+                )}
+                <a
+                  href={url}
+                  download={`chung-tu.${file.type === 'application/pdf' ? 'pdf' : file.type === 'image/png' ? 'png' : 'jpg'}`}
+                >
+                  Tải chứng từ
+                </a>
+              </>
+            ) : (
+              <ContentState state="loading" />
+            )}
+          </section>
+        </FinanceRowActionDetails>
+      )}
+    </div>
+  );
+}
+
 export function ExpensePanel({
   runtime,
   fund,
   trip,
   blocked,
+  onReload,
   name,
 }: {
   runtime: FundRuntime;
   fund: RuntimeFund;
   trip: TripDetailViewModel;
   blocked: boolean;
+  onReload: () => void;
   name: (id: string) => string;
 }) {
   const actor = trip.currentMembership.userId,
@@ -43,6 +151,9 @@ export function ExpensePanel({
     holder = actor === fund.holder_user_id;
   const session = runtime.commands.forScope(actor, trip.id);
   const [status, setStatus] = useState<Expense['status'] | ''>('');
+  const [search, setSearch] = useState('');
+  const createFormId = useId();
+  const activeDraft = useContext(FinanceDraftContext)?.activeId;
   const query = useInfiniteQuery({
     queryKey: ['finance', actor, trip.id, 'expenses', fund.id, status],
     initialPageParam: undefined as string | undefined,
@@ -60,6 +171,7 @@ export function ExpensePanel({
       label={label}
       session={session}
       disabled={blocked || query.isFetching || query.isError}
+      {...(kind === 'expense-create' ? { createFormId } : {})}
       definition={{
         kind,
         actorId: actor,
@@ -101,83 +213,79 @@ export function ExpensePanel({
         ]
       : []),
   ];
-  const [receiptState, setReceiptState] = useState<{ id: string; text: string } | null>(null);
-  const openReceipt = async (row: Expense) => {
-    if (!runtime.expenseReceipt) return;
-    // Open the tab synchronously so pop-up blockers allow it, then fill it with the file.
-    const tab = window.open('', '_blank');
-    setReceiptState({ id: row.id, text: 'Đang tải chứng từ…' });
-    try {
-      const blob = await runtime.expenseReceipt(row.id);
-      const url = URL.createObjectURL(blob);
-      if (tab) tab.location.href = url;
-      else window.location.assign(url);
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      setReceiptState(null);
-    } catch (error) {
-      tab?.close();
-      const notFound = toDomainError(error).code === 'RESOURCE_NOT_FOUND';
-      setReceiptState({
-        id: row.id,
-        text: notFound
-          ? 'Không tìm thấy chứng từ (có thể đã được thay hoặc bạn không còn quyền xem).'
-          : 'Không tải được chứng từ; thử lại.',
-      });
-    }
-  };
+  const rows = query.data?.pages.flatMap((page) => page.items) ?? [];
+  const filteredRows = rows.filter((row) => matchesFinanceSearch(row.title, search));
   return (
     <section aria-label="Danh sách khoản chi" className={styles.panel}>
-      <p>
-        Đề nghị và bản nháp chưa trừ số dư. Chỉ người giữ quỹ xác nhận ghi sổ; không xóa giao dịch
-        đã ghi sổ.
-      </p>
-      {action('expense-create', 'Tạo đề nghị chi', undefined, editFields())}
-      <Select
-        label="Lọc trạng thái khoản chi"
-        value={status}
-        onChange={(e) => setStatus(e.target.value as typeof status)}
+      <FinanceList
+        creating={activeDraft === createFormId}
+        create={action('expense-create', 'Tạo đề nghị chi', undefined, editFields())}
+        tools={
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Tải lại khoản chi"
+            disabled={query.isFetching || !!activeDraft}
+            onClick={onReload}
+            icon={<Icon name="refresh" size={18} />}
+          />
+        }
       >
-        <option value="">Tất cả</option>
-        {Object.entries(statuses).map(([key, label]) => (
-          <option key={key} value={key}>
-            {label}
-          </option>
-        ))}
-      </Select>
-      {query.isPending && <p role="status">Đang tải khoản chi…</p>}
-      {query.isError && (
-        <ContentState
-          state="error"
-          headingLevel={2}
-          error={toDomainError(query.error)}
-          onRetry={() => void query.refetch()}
-        />
-      )}
-      {query.data && query.data.pages.every((p) => !p.items.length) && <p>Chưa có khoản chi.</p>}
-      {query.data?.pages
-        .flatMap((p) => p.items)
-        .map((row) => (
-          <article key={row.id} className={styles.record} aria-label={row.title}>
-            <h3>{row.title}</h3>
-            <p>
-              {row.amount.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} ₫{' '}
-              <Badge tone={tones[row.status]}>{statuses[row.status]}</Badge>
-            </p>
-            <p>
-              Người đề nghị: {name(row.created_by_user_id)} ·{' '}
-              {new Date(row.created_at).toLocaleString('vi-VN', { timeZone: trip.timezone })}
-            </p>
-            {row.description && <p>{row.description}</p>}
-            {row.rejected_reason && <p>Lý do: {row.rejected_reason}</p>}
-            {row.receipt_available && runtime.expenseReceipt && (
-              <p>
-                <Button variant="plain" onClick={() => void openReceipt(row)}>
-                  Xem chứng từ
-                </Button>
-                {receiptState?.id === row.id && <span role="status"> {receiptState.text}</span>}
-              </p>
-            )}
-            <div className={styles.actions}>
+        <FinanceListFilters
+          label="Tìm khoản chi"
+          search={search}
+          onSearch={setSearch}
+          disabled={!!activeDraft}
+        >
+          <DropdownSelect
+            label="Lọc trạng thái khoản chi"
+            labelHidden
+            compact
+            value={status}
+            disabled={!!activeDraft}
+            onValueChange={(value) => setStatus(value as typeof status)}
+            options={[
+              { value: '', label: 'Tất cả trạng thái' },
+              ...Object.entries(statuses).map(([value, label]) => ({ value, label })),
+            ]}
+          />
+        </FinanceListFilters>
+        {query.isPending && <p role="status">Đang tải khoản chi…</p>}
+        {query.isError && (
+          <ContentState
+            state="error"
+            headingLevel={2}
+            error={toDomainError(query.error)}
+            onRetry={() => void query.refetch()}
+          />
+        )}
+        {query.isSuccess && !filteredRows.length && (
+          <p className={styles.listEmpty}>
+            {search ? 'Không tìm thấy khoản chi.' : 'Chưa có khoản chi.'}
+          </p>
+        )}
+        {filteredRows.map((row) => (
+          <article key={row.id} className={styles.listRecord} aria-label={row.title}>
+            <FinanceRecordHeader
+              icon="receipt"
+              title={row.title}
+              amount={row.amount.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' ₫'}
+              status={<Badge tone={tones[row.status]}>{statuses[row.status]}</Badge>}
+              subtitle={`${name(row.created_by_user_id)} · ${new Date(row.created_at).toLocaleString('vi-VN', { timeZone: trip.timezone })}`}
+            />
+            <div className={styles.recordBody}>
+              {row.description && <p>{row.description}</p>}
+              {row.rejected_reason && <p>Lý do: {row.rejected_reason}</p>}
+            </div>
+            <FinanceRowActions label={'Thao tác khoản chi ' + row.title}>
+              {row.receipt_available && runtime.expenseReceipt && (
+                <ExpenseReceipt
+                  actor={actor}
+                  tripId={trip.id}
+                  expense={row}
+                  loadReceipt={runtime.expenseReceipt}
+                />
+              )}
               {row.status === 'DRAFT' && (owner || actor === row.created_by_user_id) && (
                 <>
                   {action('expense-edit', 'Sửa nháp', row, editFields(row))}
@@ -214,17 +322,15 @@ export function ExpensePanel({
                 action('expense-reverse', 'Đảo khoản chi', row, [
                   { key: 'reason', label: 'Lý do', required: true, maxLength: 1024 },
                 ])}
-            </div>
+            </FinanceRowActions>
           </article>
         ))}
-      {query.hasNextPage && (
-        <Button disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
-          Tải thêm khoản chi
-        </Button>
-      )}
-      <Button variant="plain" disabled={query.isFetching} onClick={() => void query.refetch()}>
-        Tải lại khoản chi
-      </Button>
+        {query.hasNextPage && (
+          <Button disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
+            Tải thêm khoản chi
+          </Button>
+        )}
+      </FinanceList>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FundRuntime, RuntimeFund } from '../model/runtime-fund';
 import {
@@ -11,10 +11,10 @@ import {
 } from '../model/payment';
 import type { TripDetailViewModel } from '../../trips/model/trip-detail';
 import { FinanceAction } from './FinanceAction';
+import { FinanceDraftContext } from './FinanceDraftContext';
 import { Button } from '../../../shared/components/Button';
 import { Input } from '../../../shared/components/Input';
 import { Alert } from '../../../shared/components/Alert';
-import { OperationStatus } from '../../../shared/components/OperationStatus';
 import { ContentState } from '../../../shared/components/ContentState';
 import { toDomainError } from '../../../shared/lib/runtime-validation';
 import styles from './FinanceRecords.module.css';
@@ -45,6 +45,7 @@ export function PaymentPanel({
     }
   });
   const [lookup, setLookup] = useState('');
+  const editing = !!useContext(FinanceDraftContext)?.activeId;
   const [known, setKnown] = useState<Record<string, string>>(() => {
     try {
       return runtime.paymentRecovery?.list(actor, trip.id) ?? {};
@@ -143,12 +144,6 @@ export function PaymentPanel({
   );
   return (
     <section className={styles.panel} aria-label="Thanh toán MoMo Sandbox">
-      <Alert tone="warning">
-        Chỉ thử nghiệm MoMo Sandbox, không dùng tiền thật. Khoản đóng phải được cấu hình đích MoMo
-        Sandbox; hệ thống kiểm tra trước khi tạo. Không báo chuyển thủ công trong lúc thanh toán
-        đang chờ đối soát.
-      </Alert>
-      <OperationStatus session={session} />
       {saved.storageError && (
         <Alert tone="error">
           Không lưu được mã khôi phục. Đã khóa tạo thanh toán mới; giữ lại mã giao dịch bên dưới để
@@ -194,7 +189,7 @@ export function PaymentPanel({
           {known[row.id] && (
             <Button
               variant="outline"
-              disabled={op.busy || recoveryNeeded}
+              disabled={editing || op.busy || recoveryNeeded}
               onClick={() => chooseAttempt(known[row.id]!)}
             >
               Xem thanh toán đã lưu
@@ -231,7 +226,7 @@ export function PaymentPanel({
           required
           pattern={uuid.source}
         />
-        <Button type="submit" disabled={op.busy || recoveryNeeded}>
+        <Button type="submit" disabled={editing || op.busy || recoveryNeeded}>
           Tra cứu thanh toán
         </Button>
       </form>
@@ -253,11 +248,7 @@ export function PaymentPanel({
                 {attempt.data.amount} VND · Cập nhật{' '}
                 {new Date(attempt.data.updated_at).toLocaleString('vi-VN')}
               </p>
-              {attempt.data.needs_reconciliation && (
-                <Alert tone="warning">
-                  Cần người giữ quỹ đối soát. Không tạo thanh toán thay thế.
-                </Alert>
-              )}
+              {attempt.data.needs_reconciliation && <p>Cần người giữ quỹ đối soát.</p>}
               {attempt.data.error_code && <p>{paymentErrorText(attempt.data.error_code)}</p>}
               {paymentLinkOpen(attempt.data) && (
                 <a href={attempt.data.payment_url!} target="_blank" rel="noopener noreferrer">
@@ -267,19 +258,6 @@ export function PaymentPanel({
               {attempt.data.expires_at && (
                 <p>Hạn thanh toán: {new Date(attempt.data.expires_at).toLocaleString('vi-VN')}</p>
               )}
-              <p>
-                Web kiểm tra tự động tối đa 2 phút khi đang mở mục này. Khi quay lại, hãy kiểm tra
-                trạng thái; chỉ dữ liệu hệ thống mới xác nhận kết quả.
-              </p>
-              <Button
-                disabled={attempt.isFetching}
-                onClick={() => {
-                  setPollUntil(Date.now() + 120000);
-                  void attempt.refetch();
-                }}
-              >
-                Kiểm tra trạng thái
-              </Button>
               {holder && (
                 <FinanceAction
                   label="Yêu cầu đối soát"

@@ -1,3 +1,4 @@
+import { openFinanceRowActions } from '../helpers/finance-row-actions.ts';
 import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
@@ -59,16 +60,13 @@ async function confirmForm(page, label) {
   const dialog = page.getByRole('form', { name: label, exact: true });
   await dialog.getByRole('button', { name: 'Xác nhận · ' + label, exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(
-    page
-      .getByRole('region', { name: 'Kết quả thao tác', exact: true })
-      .getByText('Đã hoàn tất thao tác.', { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Kết quả thao tác', exact: true })).toHaveCount(0);
 }
 async function linkInvite(owner, tripId) {
   await owner.goto(`/trips/${tripId}/members`);
   await owner.getByRole('button', { name: 'Lời mời', exact: true }).click();
-  await owner.getByLabel('Loại lời mời').selectOption('LINK');
+  await owner.getByRole('combobox', { name: 'Loại lời mời', exact: true }).click();
+  await owner.getByRole('option', { name: 'Bằng liên kết', exact: true }).click();
   await owner.getByRole('button', { name: 'Tạo liên kết', exact: true }).click();
   const region = owner.getByRole('region', { name: 'Liên kết một lần' });
   await expect(region).toBeVisible();
@@ -141,10 +139,11 @@ async function financeSetup(s) {
   await form.getByLabel('Tên người nhận TEST').fill('HOLDER TEST');
   await confirmForm(s.owner, 'Bật quỹ TEST');
   await section(s.holder, s.tripId, 'Thông tin nhận tiền');
+  await openFinanceRowActions(s.holder.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
   await s.holder.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
   await confirmForm(s.holder, 'Xác nhận đích nhận');
   await section(s.owner, s.tripId, 'Đợt đóng góp');
-  await s.owner.getByRole('button', { name: 'Tạo đợt thu', exact: true }).click();
+  await s.owner.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }).click();
   const request = s.owner.getByRole('form', { name: 'Tạo đợt thu', exact: true });
   await request.getByLabel('Tên đợt thu').fill('REPORT-WEB TEST');
   await request.getByLabel('Ghi chú đợt thu').fill('Dữ liệu cô lập, không chuyển tiền thật');
@@ -353,10 +352,8 @@ test.describe.serial('W05 recovery rounds', () => {
           }
           await s.holder.getByRole('button', { name: 'Kiểm tra lại kết quả', exact: true }).click();
           await expect(
-            s.holder
-              .getByRole('region', { name: 'Kết quả thao tác', exact: true })
-              .getByText('Đã hoàn tất thao tác.', { exact: true }),
-          ).toBeVisible();
+            s.holder.getByRole('region', { name: 'Kết quả thao tác', exact: true }),
+          ).toHaveCount(0);
           await s.holder.unroute(routePattern);
           await capture(s.holder, artifact('03-recovery-completed'));
         });

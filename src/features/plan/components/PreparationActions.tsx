@@ -61,10 +61,18 @@ export function usePreparationCommands({ trip, plan, refresh }: PreparationProps
   };
 }
 export function PreparationStatus(
-  props: PreparationProps & { hideSuccess?: boolean; onRecovered?: () => void },
+  props: PreparationProps & {
+    hideSuccess?: boolean;
+    hidePending?: boolean;
+    onRecovered?: () => void;
+  },
 ) {
   const commands = usePreparationCommands(props);
-  if (commands.status === 'idle' || (props.hideSuccess && commands.status === 'success'))
+  if (
+    commands.status === 'idle' ||
+    (props.hideSuccess && commands.status === 'success') ||
+    (props.hidePending && commands.status === 'pending')
+  )
     return null;
   return (
     <div role="status" className={styles.status}>

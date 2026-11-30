@@ -44,7 +44,7 @@
   min-width: 0;
   white-space: nowrap;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 4px;
   min-height: 71px;
   padding: 12px 10px;
@@ -53,25 +53,13 @@
   background: var(--v2-white);
   color: var(--v2-ink);
   font: 800 18px/normal var(--v2-font);
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   box-shadow: var(--v2-shadow-card), var(--v2-inset);
 }
 .days > button[aria-pressed] small {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  width: 100%;
   color: var(--v2-sub);
   font: 700 13px/normal var(--v2-font);
-}
-.dayWeather {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.dayWeather img {
-  display: block;
 }
 .days > button[aria-pressed='true'] {
   background: var(--v2-gradient);
@@ -86,7 +74,6 @@
   outline-offset: 2px;
 }
 .days > button.allDaysButton {
-  align-items: center;
   justify-content: center;
 }
 /* "Thêm ngày" (Figma 933:7464): dashed translucent card linking to the trip date form. */
@@ -245,6 +232,35 @@
 .allDays > section + section {
   margin-top: 18px;
 }
+.allDays .timelineViewport {
+  overflow: visible;
+}
+.dayDropTargets {
+  flex: 0 0 auto;
+  color: var(--v2-sub);
+  font: 600 13px/normal var(--v2-font);
+}
+.dayDropTargets p {
+  margin: 0 0 6px;
+}
+.dayDropTargets ul {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  overflow-x: auto;
+  list-style: none;
+}
+.dayDropTargets li {
+  padding: 8px;
+  border: 1px dashed var(--v2-blue);
+  border-radius: var(--v2-radius-thumb);
+  white-space: nowrap;
+}
+.dayDropTargets li[data-drop-active='true'] {
+  background: var(--v2-track);
+  color: var(--v2-blue-text);
+}
 .overviewList {
   margin: 0;
   padding: 0;
@@ -393,8 +409,7 @@
   outline-offset: -5px;
 }
 /* Figma 938:8708 drop zone: violet dashed pill. */
-.emptyDrop,
-.endDrop {
+.emptyDrop {
   padding: 24px 14px;
   border: 2px dashed #a68bff;
   border-radius: var(--v2-radius-tile);
@@ -414,11 +429,9 @@
   font: 700 13px/18px var(--v2-font);
 }
 .endDrop {
-  margin: 14px 0 0;
-  padding: 12px 14px;
-}
-.endDrop::before {
-  content: '+ ';
+  min-height: 30px;
+  border: 2px dashed transparent;
+  border-radius: var(--v2-radius-tile);
 }
 .emptyDrop[data-drop-active='true'],
 .endDrop[data-drop-active='true'] {

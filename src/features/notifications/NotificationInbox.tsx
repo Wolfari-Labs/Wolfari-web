@@ -9,7 +9,8 @@ import { Alert } from '../../shared/components/Alert';
 import { ContentState } from '../../shared/components/ContentState';
 import { useWriteScope } from '../../shared/lib/use-write-scope';
 import { commandFailure } from '../../shared/lib/command-failure';
-import type { NotificationItem } from './notification.repository';
+import { isHandoverNotification, type NotificationItem } from './notification.repository';
+import { HandoverNotification } from './HandoverNotification';
 import {
   Bell,
   CalendarDays,
@@ -28,7 +29,7 @@ function kind(type: string): { tone: string; Glyph: LucideIcon } {
   if (type.includes('PRICE')) return { tone: 'coral', Glyph: Plane };
   if (type.includes('PLAN')) return { tone: 'blue', Glyph: CalendarDays };
   if (type.includes('PACKING')) return { tone: 'amber', Glyph: Luggage };
-  if (/CONTRIBUTION|CLOSURE/.test(type)) return { tone: 'green', Glyph: Wallet };
+  if (/CONTRIBUTION|CLOSURE|HOLDER_HANDOVER/.test(type)) return { tone: 'green', Glyph: Wallet };
   if (type.includes('INVITATION')) return { tone: 'violet', Glyph: UserPlus };
   return { tone: 'blue', Glyph: Bell };
 }
@@ -37,7 +38,7 @@ function destination(item: NotificationItem) {
   if (item.type.includes('PRICE')) return paths.priceWatch(item.tripId);
   if (item.type.includes('PLAN')) return paths.plan(item.tripId);
   if (item.type.includes('PACKING')) return paths.packing(item.tripId);
-  if (/CONTRIBUTION|CLOSURE/.test(item.type)) return paths.fund(item.tripId);
+  if (/CONTRIBUTION|CLOSURE|HOLDER_HANDOVER/.test(item.type)) return paths.fund(item.tripId);
   return paths.trip(item.tripId);
 }
 export default function NotificationInbox({
@@ -48,6 +49,7 @@ export default function NotificationInbox({
   onNavigate: () => void;
 }) {
   const repository = useRuntimeServices()?.notifications;
+  const [handover, setHandover] = useState<NotificationItem | null>(null);
   const writeScope = useWriteScope(actor),
     inFlight = useRef(false);
   const cache = useQueryClient(),
@@ -187,15 +189,26 @@ export default function NotificationInbox({
                         {new Date(item.createdAt).toLocaleString('vi-VN')}
                       </time>
                       <div className={styles.itemActions}>
-                        {destination(item) && (
-                          <Link
-                            to={destination(item)!}
-                            onClick={onNavigate}
+                        {isHandoverNotification(item) ? (
+                          <Button
+                            variant="plain"
                             className={styles.detailLink}
+                            onClick={() => setHandover(item)}
                           >
                             <ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" />
-                            Xem chi tiết
-                          </Link>
+                            Xem bàn giao
+                          </Button>
+                        ) : (
+                          destination(item) && (
+                            <Link
+                              to={destination(item)!}
+                              onClick={onNavigate}
+                              className={styles.detailLink}
+                            >
+                              <ChevronRight size={14} strokeWidth={2.6} aria-hidden="true" />
+                              Xem chi tiết
+                            </Link>
+                          )
                         )}
                         {!item.readAt && (
                           <Button
@@ -245,6 +258,14 @@ export default function NotificationInbox({
           Tùy chọn thông báo
         </Link>
       </div>
+      {handover && (
+        <HandoverNotification
+          key={handover.id}
+          actor={actor}
+          item={handover}
+          onDismiss={() => setHandover(null)}
+        />
+      )}
     </>
   );
 }

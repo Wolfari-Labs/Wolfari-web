@@ -69,15 +69,19 @@ test('HTTP mock: Finance waits for authoritative refresh before a new intent and
     const dialog = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true });
     const action = dialog.getByRole('button', { name: 'Sửa ngân sách', exact: true });
     await action.click();
+    await expect(page.getByRole('dialog')).toHaveCount(1);
     await page.getByLabel('Ngân sách (VND)').fill('1000000');
     await page.getByRole('button', { name: 'Xác nhận · Sửa ngân sách', exact: true }).click();
-    await expect(dialog.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('form', { name: 'Sửa ngân sách', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
     await expect.poll(() => refreshEntered).toBe(true);
     // A successful receipt does not imply that the read projection is current.
     await expect(action).toBeDisabled();
     holdRefresh = false;
     release();
     await expect(action).toBeEnabled();
+    await expect(dialog.getByText('1.000.000 ₫', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Đã cập nhật ngân sách.', { exact: true })).toHaveCount(0);
     await action.click();
     await expect(page.getByLabel('Ngân sách (VND)')).toHaveValue('1000000');
     await page.getByLabel('Ngân sách (VND)').fill('2000000');

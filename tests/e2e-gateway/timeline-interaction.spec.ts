@@ -113,6 +113,54 @@ test('HTTP mock: keyboard commits only on Enter, returns focus and supports pool
   await expect(separator).toHaveAttribute('aria-valuenow', beforeResize!);
 });
 
+test('HTTP mock: narrowing the itinerary hides the activity icon and centers the wrapped copy', async ({
+  page,
+  gateway,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { activities } = await seedPlan(page, gateway);
+  const activity = activities[0]!;
+  activity.title = 'Tham quan phòng trưng bày tại Bảo tàng Điêu khắc Chăm Đà Nẵng';
+  activity.description = 'Tập trung ở cổng chính trước khi tham quan khu trưng bày.';
+  await login(page);
+  await page.goto(`/trips/${tripId}/plan`);
+
+  const card = row(page, activity.id).locator('[data-timeline-card]');
+  const icon = card.locator('span[aria-hidden="true"] img');
+  const title = card.getByRole('heading', { name: activity.title, exact: true });
+  const description = card.getByText(activity.description, { exact: true });
+  const actions = card.getByRole('button', { name: `Thao tác ${activity.title}` });
+  await expect(icon).toBeVisible();
+  await openPool(page);
+
+  const separator = page.getByRole('separator', { name: 'Đổi chiều rộng lịch trình' });
+  const start = await pointAt(separator);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x - 350, start.y, { steps: 10 });
+  await page.mouse.up();
+
+  await expect(icon).toBeHidden();
+  for (const text of [title, description]) {
+    await expect(text).toBeVisible();
+    expect(
+      await text.evaluate(
+        (element) =>
+          element.clientHeight > parseFloat(getComputedStyle(element).lineHeight) &&
+          element.scrollWidth === element.clientWidth,
+      ),
+    ).toBe(true);
+  }
+
+  const boxes = await Promise.all(
+    [card, title.locator('..'), handle(page, activity.id), actions].map((element) =>
+      element.boundingBox(),
+    ),
+  );
+  const centers = boxes.map((box) => box!.y + box!.height / 2);
+  for (const center of centers.slice(1)) expect(Math.abs(center - centers[0]!)).toBeLessThan(1);
+});
+
 test('HTTP mock: keyboard selected-location transfer creates at the chosen slot and restores activity focus', async ({
   page,
   gateway,

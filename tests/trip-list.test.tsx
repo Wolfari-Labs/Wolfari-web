@@ -13,6 +13,13 @@ import { createFixtureTripRepository } from '../src/infrastructure/fixtures/trip
 import { fixtureTripCatalog, previewTripId } from '../src/infrastructure/fixtures/trip-catalog';
 
 const routers: ReturnType<typeof createMemoryRouter>[] = [];
+// Radix positions and focuses the active option in a browser layout.
+if (!HTMLElement.prototype.scrollIntoView) {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: () => {},
+  });
+}
 afterEach(() => {
   for (const router of routers.splice(0)) router.dispose();
   vi.restoreAllMocks();
@@ -72,6 +79,12 @@ function statusButton(label: string) {
   });
 }
 
+async function chooseSort(label: string) {
+  screen.getByRole('combobox', { name: 'Sắp xếp chuyến đi' }).focus();
+  await userEvent.keyboard('{Enter}');
+  await userEvent.click(await screen.findByRole('option', { name: label }));
+}
+
 describe('Trip List route slice', () => {
   it('renders six permitted card links with navigation menus and no unresolved placeholder filters, without HTTP', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
@@ -81,13 +94,11 @@ describe('Trip List route slice', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.queryByText('Chuyến đi riêng tư – không được hiển thị')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /88888888/ })).not.toBeInTheDocument();
-    for (const link of screen.getAllByRole('link', { name: 'Tạo chuyến đi' })) {
-      expect(link).toHaveAttribute('href', '/trips/new');
-    }
-    expect(screen.getByRole('link', { name: '+ Tạo một hành trình mới' })).toHaveAttribute(
-      'href',
-      '/trips/new',
-    );
+    expect(
+      within(screen.getByRole('region', { name: 'Danh sách chuyến đi' })).getByRole('link', {
+        name: 'Tạo chuyến đi',
+      }),
+    ).toHaveAttribute('href', '/trips/new');
     const moreActions = screen.getAllByRole('button', { name: /^Thao tác / });
     expect(moreActions).toHaveLength(6);
     moreActions.forEach((button) => expect(button).toBeEnabled());
@@ -127,16 +138,15 @@ describe('Trip List route slice', () => {
     mount();
     await loaded();
     const original = tripLinks().map((link) => link.getAttribute('aria-label'));
-    const sort = screen.getByRole('combobox', { name: 'Sắp xếp chuyến đi' });
-    await userEvent.selectOptions(sort, 'start-asc');
+    await chooseSort('Ngày khởi hành: Tăng dần');
     expect(tripLinks()[0]).toHaveAccessibleName('Mở chuyến đi Ninh Bình – Giữa núi xanh');
     expect(tripLinks().at(-1)).toHaveAccessibleName('Mở chuyến đi Sài Gòn – Vũng Tàu');
     const ascending = tripLinks().map((link) => link.getAttribute('aria-label'));
-    await userEvent.selectOptions(sort, 'start-desc');
+    await chooseSort('Ngày khởi hành: Giảm dần');
     expect(tripLinks().map((link) => link.getAttribute('aria-label'))).toEqual(
       [...ascending].reverse(),
     );
-    await userEvent.selectOptions(sort, 'listed');
+    await chooseSort('Sắp xếp: Mặc định');
     expect(tripLinks().map((link) => link.getAttribute('aria-label'))).toEqual(original);
   });
 
@@ -146,14 +156,14 @@ describe('Trip List route slice', () => {
     const search = screen.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' });
     const sort = screen.getByRole('combobox', { name: 'Sắp xếp chuyến đi' });
     await userEvent.type(search, 'đà');
-    await userEvent.selectOptions(sort, 'start-desc');
+    await chooseSort('Ngày khởi hành: Giảm dần');
     await userEvent.click(statusButton('Đã lưu trữ'));
     expect(statusButton('Đã lưu trữ')).toHaveAccessibleName('Đã lưu trữ · 0 (Lưu trữ)');
     expect(await screen.findByText('Không có chuyến đi phù hợp')).toBeInTheDocument();
     expect(tripLinks()).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
     expect(search).toHaveValue('');
-    expect(sort).toHaveValue('listed');
+    expect(sort).toHaveTextContent('Sắp xếp: Mặc định');
     expect(statusButton('Tất cả')).toHaveAttribute('aria-pressed', 'true');
     expect(tripLinks()).toHaveLength(6);
   });
@@ -167,7 +177,7 @@ describe('Trip List route slice', () => {
     const sort = screen.getByRole('combobox', { name: 'Sắp xếp chuyến đi' });
     await userEvent.type(search, 'da');
     await userEvent.click(statusButton('Sắp tới'));
-    await userEvent.selectOptions(sort, 'start-desc');
+    await chooseSort('Ngày khởi hành: Giảm dần');
     await userEvent.click(screen.getByText('Trip List preview · Dữ liệu minh họa'));
     const preview = screen.getByRole('combobox', { name: 'Trạng thái danh sách' });
     for (const [scenario, message] of [
@@ -182,7 +192,7 @@ describe('Trip List route slice', () => {
       expect(await screen.findByText(message!, { exact: true })).toBeInTheDocument();
       expect(tripLinks()).toHaveLength(0);
       expect(search).toHaveValue('da');
-      expect(sort).toHaveValue('start-desc');
+      expect(sort).toHaveTextContent('Ngày khởi hành: Giảm dần');
       expect(statusButton('Sắp tới')).toHaveAttribute('aria-pressed', 'true');
       if (scenario === 'conflict') {
         const calls = read.mock.calls.length;
@@ -195,7 +205,7 @@ describe('Trip List route slice', () => {
     await screen.findByRole('link', { name: 'Mở chuyến đi Đà Lạt – Một chút bình yên' });
     expect(tripLinks()).toHaveLength(1);
     expect(search).toHaveValue('da');
-    expect(sort).toHaveValue('start-desc');
+    expect(sort).toHaveTextContent('Ngày khởi hành: Giảm dần');
     expect(statusButton('Sắp tới')).toHaveAttribute('aria-pressed', 'true');
     expect(statusButton('Tất cả')).toHaveAccessibleName('Tất cả · 6');
     expect(screen.queryByText(/đã lưu thành công|đã tạo chuyến đi/i)).not.toBeInTheDocument();
@@ -212,12 +222,12 @@ describe('Trip List route slice', () => {
     const sort = screen.getByRole('combobox', { name: 'Sắp xếp chuyến đi' });
     await userEvent.type(search, 'ninh binh');
     await userEvent.click(statusButton('Đã kết thúc'));
-    await userEvent.selectOptions(sort, 'start-desc');
+    await chooseSort('Ngày khởi hành: Giảm dần');
     await userEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
     await screen.findByRole('link', { name: 'Mở chuyến đi Ninh Bình – Giữa núi xanh' });
     expect(tripLinks()).toHaveLength(1);
     expect(search).toHaveValue('ninh binh');
-    expect(sort).toHaveValue('start-desc');
+    expect(sort).toHaveTextContent('Ngày khởi hành: Giảm dần');
     expect(statusButton('Đã kết thúc')).toHaveAttribute('aria-pressed', 'true');
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByText('internal transport detail')).not.toBeInTheDocument();
