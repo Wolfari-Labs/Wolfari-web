@@ -17,7 +17,7 @@ export type FinanceSection =
   | 'closure';
 
 // Handover nominees are still Members until both holders confirm the transfer.
-const managerSections = new Set<FinanceSection>(['refunds', 'receiving', 'closure']);
+const managerSections = new Set<FinanceSection>(['receiving', 'closure']);
 
 export function canViewFinanceSection(section: FinanceSection, role: FundViewerRole) {
   return role !== 'MEMBER' || !managerSections.has(section);
@@ -31,7 +31,7 @@ const sections: readonly { id: FinanceSection; label: string; icon: IconName }[]
   { id: 'refunds', label: 'Hoàn tiền', icon: 'refresh' },
   { id: 'receiving', label: 'Thông tin nhận tiền', icon: 'fund' },
   { id: 'handover', label: 'Bàn giao Fund Holder', icon: 'members' },
-  { id: 'closure', label: 'Đóng Finance', icon: 'close' },
+  { id: 'closure', label: 'Đóng quỹ', icon: 'close' },
   { id: 'audit', label: 'Lịch sử thao tác', icon: 'refresh' },
 ];
 
@@ -80,9 +80,9 @@ const sectionMeta: Record<
     description: 'Đề cử người giữ quỹ mới, chốt số dư và xác nhận bàn giao hai chiều.',
   },
   closure: {
-    eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / ĐÓNG FINANCE',
-    heading: 'Đóng Finance',
-    description: 'Kiểm tra điều kiện đóng quỹ trước khi Finance chuyển trạng thái.',
+    eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / ĐÓNG QUỸ',
+    heading: 'Đóng quỹ',
+    description: 'Hoàn tất các điều kiện dưới đây trước khi bắt đầu chốt quỹ.',
   },
 };
 
@@ -133,7 +133,17 @@ export function FinanceSettings({
     section === 'receiving' ||
     section === 'expenses' ||
     section === 'notes' ||
-    section === 'refunds';
+    section === 'refunds' ||
+    section === 'handover' ||
+    section === 'closure';
+  const closureStatus =
+    status === 'OPEN' ? 'Đang mở' : status === 'CLOSING' ? 'Đang chốt' : 'Đã đóng';
+  const description =
+    section === 'closure' && status === 'CLOSING'
+      ? 'Theo dõi và xác nhận bản chốt trước khi hoàn tất đóng quỹ.'
+      : section === 'closure' && status === 'CLOSED'
+        ? 'Quỹ đã đóng. Bạn vẫn có thể xem lại các đợt chốt và lịch sử giao dịch.'
+        : meta.description;
 
   useEffect(() => {
     if (open) headingRef.current?.focus({ preventScroll: true });
@@ -223,6 +233,7 @@ export function FinanceSettings({
             id="fund-settings-panel"
             aria-labelledby="fund-settings-heading"
             data-list-section={listSection || undefined}
+            data-closure-section={section === 'closure' || undefined}
           >
             <div className={styles.mainIntro}>
               {!listSection && <span>{meta.eyebrow}</span>}
@@ -232,8 +243,13 @@ export function FinanceSettings({
                     {meta.heading}
                   </h2>
                   {count !== undefined && <span className={styles.count}>{count}</span>}
+                  {section === 'closure' && (
+                    <span className={styles.fundStatus} data-status={status}>
+                      {closureStatus}
+                    </span>
+                  )}
                 </div>
-                <p className={styles.introDescription}>{meta.description}</p>
+                <p className={styles.introDescription}>{description}</p>
                 <div className={styles.introActions}>
                   {toolbar}
                   {listSection && <div ref={setListTools} className={styles.listHeaderSlot} />}

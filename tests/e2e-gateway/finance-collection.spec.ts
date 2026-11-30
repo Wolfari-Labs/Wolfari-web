@@ -223,7 +223,12 @@ test('Owner can follow the receiving prerequisite and create a collection after 
   const title = form.getByLabel('Tên đợt thu');
   const due = form.getByLabel('Hạn thu (Asia/Ho_Chi_Minh)');
   const amount = form.getByLabel('Khoản đóng · Trang Gateway');
-  await expect(form.getByLabel('Đích nhận đã xác nhận')).toHaveValue(destinationId);
+  const selectedDestination = form.getByRole('combobox', {
+    name: 'Đích nhận đã xác nhận',
+    exact: true,
+  });
+  const destinationLabel = `${destination.account_name} · ${destination.bank_code} · ${destination.account_number}`;
+  await expect(selectedDestination).toHaveText(destinationLabel);
   await submit.click();
   await expect(form.getByText('Nhập tên đợt thu.', { exact: true })).toBeVisible();
   await expect(title).toHaveAttribute('aria-invalid', 'true');
@@ -267,7 +272,7 @@ test('Owner can follow the receiving prerequisite and create a collection after 
   await create.click();
   await expect(title).toHaveValue('');
   await expect(form.getByRole('region', { name: 'Sự cố thao tác' })).toHaveCount(0);
-  await expect(form.getByLabel('Đích nhận đã xác nhận')).toHaveValue(destinationId);
+  await expect(selectedDestination).toHaveText(destinationLabel);
   await title.fill(round.title);
   await amount.fill('200000');
   await due.fill('2099-01-01T13:38');

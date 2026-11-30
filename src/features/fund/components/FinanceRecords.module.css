@@ -334,7 +334,9 @@
 
 .contributionColumns {
   display: grid;
-  grid-template-columns: minmax(0, 2.25fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, 1.8fr) minmax(0, 0.8fr) minmax(0, 1fr)
+    minmax(0, 1.25fr);
   align-items: center;
   gap: 10px 16px;
   padding: 8px 18px;
@@ -359,6 +361,12 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.contributionNote {
+  min-width: 0;
+  color: #56637b;
   overflow-wrap: anywhere;
 }
 
@@ -389,7 +397,7 @@
 
 .listRecord:has(> .rowActionMenu) > .recordSummary,
 .listRecord:has(> .rowActionMenu) > .roundDetails > .roundSummary,
-.contributionRow:has(> .rowActionMenu) > .contributionColumns,
+.contributionRow > .contributionColumns,
 .contributionColumns[aria-hidden] {
   padding-inline-end: 56px;
 }
@@ -474,6 +482,7 @@
     display: none;
   }
 
+  .contributionColumns > :nth-child(3),
   .contributionColumns > :last-child {
     grid-column: 1 / -1;
   }

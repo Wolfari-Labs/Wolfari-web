@@ -138,15 +138,19 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   await page.getByLabel('Mô tả').fill('Đề nghị chi TEST');
   await page.getByRole('button', { name: 'Xác nhận · Sửa nháp', exact: true }).click();
   await expect(row).toContainText('Đề nghị chi TEST');
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Gửi đề nghị', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Gửi đề nghị', exact: true }).click();
   await expect(row).toContainText('Chờ xác nhận');
   expect(fund.current_balance).toBe('500000');
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Rút đề nghị', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Rút đề nghị', exact: true }).click();
   await expect(row).toContainText('Bản nháp');
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Gửi đề nghị', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Gửi đề nghị', exact: true }).click();
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Xác nhận khoản chi', exact: true }).click();
   await page.getByLabel('Thời điểm chi (giờ máy)').fill('2026-11-12T10:00');
   await page.getByLabel('Phương thức chi').fill('CASH');
@@ -161,6 +165,7 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
   ).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('expenses-402.png') });
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Đảo khoản chi', exact: true }).click();
   await page.getByLabel('Lý do', { exact: true }).fill('Ghi sai, điều chỉnh TEST');
   await page.getByRole('button', { name: 'Xác nhận · Đảo khoản chi', exact: true }).click();
@@ -183,6 +188,7 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Gửi đề nghị', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Gửi đề nghị', exact: true }).click();
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Từ chối khoản chi', exact: true }).click();
   await page.getByLabel('Lý do', { exact: true }).fill('Cần kiểm tra lại');
   await page.getByRole('button', { name: 'Xác nhận · Từ chối khoản chi', exact: true }).click();

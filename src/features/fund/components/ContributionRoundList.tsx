@@ -70,6 +70,7 @@ export function ContributionRoundList({
       <span>Thành viên</span>
       <span>Số tiền</span>
       <span>Trạng thái</span>
+      <span>Ghi chú</span>
     </div>
   );
 

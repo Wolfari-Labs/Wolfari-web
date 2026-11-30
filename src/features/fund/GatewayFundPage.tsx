@@ -1069,11 +1069,13 @@ function FundWorkspace({ trip, runtime }: { trip: TripDetailViewModel; runtime: 
               {statusLabels[c.status]}
             </Badge>
           </span>
+          <span className={recordStyles.contributionNote}>
+            {c.cancelled_reason ? `Lý do hủy: ${c.cancelled_reason}` : '—'}
+          </span>
         </div>
         <div className={recordStyles.contributionActions}>
           {c.rejected_reason && <p>Lý do từ chối gần nhất: {c.rejected_reason}</p>}
           {c.waived_reason && <p>Lý do miễn: {c.waived_reason}</p>}
-          {c.cancelled_reason && <p>Lý do hủy: {c.cancelled_reason}</p>}
         </div>
         <FinanceRowActions label={'Thao tác khoản đóng của ' + memberName}>
           {c.status === 'CONFIRMED' && holder && (
@@ -1165,7 +1167,9 @@ function FundWorkspace({ trip, runtime }: { trip: TripDetailViewModel; runtime: 
     financeSection === 'receiving' ||
     (financeSection === 'expenses' && !!runtime.expenses) ||
     (financeSection === 'notes' && !!runtime.notes) ||
-    (financeSection === 'refunds' && !!runtime.refunds);
+    (financeSection === 'refunds' && !!runtime.refunds) ||
+    (financeSection === 'handover' && !!runtime.handovers) ||
+    (financeSection === 'closure' && !!runtime.closures && !!runtime.closure);
   const reloadButton = (
     <Button ref={refreshButtonRef} variant="outline" onClick={reload}>
       Tải lại quỹ
@@ -1617,6 +1621,9 @@ function FundWorkspace({ trip, runtime }: { trip: TripDetailViewModel; runtime: 
                 />
               ) : financeSection === 'closure' && fund && runtime.closures && runtime.closure ? (
                 <ClosurePanel
+                  onReload={reload}
+                  onSectionChange={requestExit}
+                  onViewBalance={() => requestExit('dismiss')}
                   runtime={runtime}
                   fund={fund}
                   trip={trip}
@@ -1625,6 +1632,7 @@ function FundWorkspace({ trip, runtime }: { trip: TripDetailViewModel; runtime: 
                 />
               ) : financeSection === 'handover' && fund && runtime.handovers ? (
                 <HandoverPanel
+                  onReload={reload}
                   runtime={runtime}
                   fund={fund}
                   trip={trip}
@@ -1673,7 +1681,7 @@ function FundWorkspace({ trip, runtime }: { trip: TripDetailViewModel; runtime: 
                         ? 'Hoàn tiền'
                         : financeSection === 'handover'
                           ? 'Bàn giao Fund Holder'
-                          : 'Đóng Finance'
+                          : 'Đóng quỹ'
                   }
                 >
                   {financeSection === 'handover'

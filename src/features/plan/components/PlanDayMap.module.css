@@ -74,6 +74,11 @@
   overflow: hidden;
   background: var(--v2-track);
 }
+/* The embedded map needs a definite height when the responsive card uses height: auto. */
+.map > :first-child {
+  position: absolute;
+  inset: 0;
+}
 .srOnly {
   position: absolute;
   width: 1px;

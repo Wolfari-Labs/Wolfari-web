@@ -111,8 +111,10 @@ export function GeoapifyMap({
         if (disposed || !node.current) return;
         library.current = l;
         const { view, initialZoom, scrollWheelZoom, zoomPosition } = start.current;
+        const reducedMotion =
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
         const m = l
-          .map(node.current, { scrollWheelZoom })
+          .map(node.current, { scrollWheelZoom, zoomAnimation: !reducedMotion })
           .setView([view?.latitude ?? 16.0544, view?.longitude ?? 108.2022], initialZoom);
         map.current = m;
         if (zoomPosition) m.zoomControl.setPosition(zoomPosition);
@@ -151,7 +153,9 @@ export function GeoapifyMap({
           handlers.current.onPin?.({ latitude: lat, longitude: lng });
         });
         if (typeof ResizeObserver !== 'undefined') {
-          observer = new ResizeObserver(() => m.invalidateSize());
+          observer = new ResizeObserver(() => {
+            if (!disposed) m.invalidateSize();
+          });
           observer.observe(node.current);
         }
         setReady(true);

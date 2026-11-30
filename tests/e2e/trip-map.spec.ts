@@ -79,7 +79,8 @@ for (const viewport of viewports) {
     }
     if (viewport.width === 1440) {
       const route = page.locator('[data-region="map-panel"]').getByRole('combobox');
-      await expect(route).toHaveCSS('color', 'rgb(31, 42, 68)');
+      // The shared Web v2 compact dropdown uses --v2-nav-text.
+      await expect(route).toHaveCSS('color', 'rgb(74, 87, 112)');
       await expect(route).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       await expect(route).toHaveCSS('font-weight', '700');
       // The row status chips carry the state, so the list legend is gone; the per-row state
