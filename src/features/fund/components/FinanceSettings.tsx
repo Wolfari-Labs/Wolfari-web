@@ -16,7 +16,8 @@ export type FinanceSection =
   | 'handover'
   | 'closure';
 
-const managerSections = new Set<FinanceSection>(['refunds', 'receiving', 'handover', 'closure']);
+// Handover nominees are still Members until both holders confirm the transfer.
+const managerSections = new Set<FinanceSection>(['refunds', 'receiving', 'closure']);
 
 export function canViewFinanceSection(section: FinanceSection, role: FundViewerRole) {
   return role !== 'MEMBER' || !managerSections.has(section);
