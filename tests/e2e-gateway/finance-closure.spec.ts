@@ -96,7 +96,7 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
   await login(page);
   await page.goto(`/trips/${tripId}/fund`);
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
-  await page.getByRole('button', { name: 'Đóng Finance', exact: true }).click();
+  await page.getByRole('button', { name: 'Đóng quỹ', exact: true }).click();
   const run = async (label: string, reason?: string) => {
     await page.getByRole('button', { name: label, exact: true }).click();
     if (reason) await page.getByLabel('Lý do hủy đợt chốt').fill(reason);
@@ -120,8 +120,10 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
   ).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('checkbox').check();
   await run('Xác nhận snapshot');
+  const readiness = page.getByRole('region', { name: 'Điều kiện đóng quỹ', exact: true });
+  await expect(readiness.getByText('Quỹ đã đóng', { exact: true })).toBeVisible();
   await expect(
-    page.getByRole('region', { name: 'Đợt chốt quỹ', exact: true }).getByText(/Finance CLOSED/),
+    readiness.getByText('Quỹ đã đóng và chỉ cho phép xem.', { exact: true }),
   ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Xác nhận snapshot', exact: true })).toHaveCount(0);
   expect(confirms).toBe(1);
