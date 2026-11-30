@@ -77,11 +77,16 @@ test('HTTP mock: Owner creates EMAIL/LINK and explicitly manages pending invitat
   expect(emailCreate.idempotencyKey).toBeTruthy();
 
   const kind = page.getByRole('combobox', { name: 'Loại lời mời', exact: true });
+  await expect(kind).toBeEnabled();
   await kind.focus();
+  await expect(kind).toBeFocused();
   await page.keyboard.press('Enter');
   const kinds = page.getByRole('listbox', { name: 'Loại lời mời', exact: true });
   await expect(kinds).toHaveCSS('border-radius', '16px');
+  // Radix moves option focus asynchronously after opening and arrow-key navigation.
+  await expect(kinds.getByRole('option', { name: 'Qua email', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(kinds.getByRole('option', { name: 'Bằng liên kết', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(kind).toHaveText('Bằng liên kết');
   await expect(kind).toBeFocused();
