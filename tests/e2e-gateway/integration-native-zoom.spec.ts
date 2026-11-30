@@ -26,7 +26,7 @@ const test = gatewayTest.extend({
     }
   },
 });
-test('HTTP mock: push and payment panels fit native 200% zoom with keyboard navigation', async ({
+test('HTTP mock: push and fund settings fit native 200% zoom with keyboard navigation', async ({
   page,
   gateway,
   baseURL,
@@ -106,17 +106,22 @@ test('HTTP mock: push and payment panels fit native 200% zoom with keyboard navi
   await screenshot('push-200.png');
   await page.goto(`/trips/${trip}/fund`);
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
-  await page.getByRole('button', { name: 'MoMo & đối soát', exact: true }).focus();
+  const settings = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true });
+  const receiving = settings
+    .getByRole('navigation', { name: 'Các phần cài đặt quỹ' })
+    .getByRole('button', { name: 'Thông tin nhận tiền', exact: true });
+  await receiving.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'MoMo & đối soát', exact: true })).toBeFocused();
-  await expect(page.getByText('Chưa có ngoại lệ thanh toán.')).toBeVisible();
+  await expect(receiving).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(page.getByText('Chưa có tài khoản nhận.')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
   ).toEqual([]);
-  await page.getByText('Chưa có ngoại lệ thanh toán.').scrollIntoViewIfNeeded();
-  await expect(page.getByText('Chưa có ngoại lệ thanh toán.')).toBeInViewport();
-  await screenshot('payment-200.png');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true })).toHaveCount(0);
+  await page.getByText('Chưa có tài khoản nhận.').scrollIntoViewIfNeeded();
+  await expect(page.getByText('Chưa có tài khoản nhận.')).toBeInViewport();
+  await screenshot('fund-receiving-200.png');
+  await page.getByRole('button', { name: 'Đóng cài đặt quỹ', exact: true }).click();
+  await expect(settings).toHaveCount(0);
 });

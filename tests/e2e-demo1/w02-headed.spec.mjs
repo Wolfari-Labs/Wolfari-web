@@ -81,7 +81,8 @@ async function register(page, name) {
 async function linkInvite(owner, tripId) {
   await owner.goto(`/trips/${tripId}/members`);
   await owner.getByRole('button', { name: 'Lời mời', exact: true }).click();
-  await owner.getByLabel('Loại lời mời').selectOption('LINK');
+  await owner.getByRole('combobox', { name: 'Loại lời mời', exact: true }).click();
+  await owner.getByRole('option', { name: 'Bằng liên kết', exact: true }).click();
   await owner.getByRole('button', { name: 'Tạo liên kết', exact: true }).click();
   const region = owner.getByRole('region', { name: 'Liên kết một lần' });
   await expect(region).toBeVisible();
@@ -101,8 +102,15 @@ async function setEditors(owner, tripId, name) {
   await owner.getByRole('button', { name: 'Quyền sửa lịch trình', exact: true }).click();
   await owner.getByRole('radio', { name: 'Thành viên được chọn', exact: true }).check();
   await owner.getByRole('checkbox', { name, exact: true }).check();
-  await owner.getByRole('button', { name: 'Lưu quyền', exact: true }).click();
-  await expect(owner.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  const [response] = await Promise.all([
+    owner.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/api/v1/trips/${tripId}/plan-policy`,
+    ),
+    owner.getByRole('button', { name: 'Lưu quyền', exact: true }).click(),
+  ]);
+  expect(response.ok()).toBe(true);
 }
 
 async function openPlan(page, tripId) {

@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { GatewayCreateTripPage } from '../src/features/trips/create/GatewayCreateTripPage';
@@ -8,7 +8,24 @@ import { createFixtureTripRepository } from '../src/infrastructure/fixtures/trip
 import { previewTripId } from '../src/infrastructure/fixtures/trip-catalog';
 import type { TripRepository } from '../src/features/trips/repositories/trip.repository';
 
-beforeEach(() => sessionStorage.clear());
+// Radix scrolls the active option into view when opening a select.
+if (!HTMLElement.prototype.scrollIntoView) {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: () => {},
+  });
+}
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubEnv('VITE_GEOAPIFY_BROWSER_KEY', '');
+  vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-31T17:00:00Z'));
+});
+afterEach(() => {
+  vi.mocked(Date.now).mockRestore();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 function setup(actor = 'actor-A', overrides: Partial<TripRepository> = {}) {
   const createTrip = vi
     .fn<TripRepository['createTrip']>()
@@ -29,12 +46,141 @@ async function fill(user: ReturnType<typeof userEvent.setup>) {
   fireEvent.change(screen.getByLabelText('Ngày về'), { target: { value: '03/11/2026' } });
   expect(screen.getByLabelText('Ngày đi')).toHaveValue('01/11/2026');
 }
+function timezoneCombobox() {
+  return screen.getByRole('combobox', { name: 'Múi giờ' });
+}
+async function chooseTimezone(user: ReturnType<typeof userEvent.setup>, option: string) {
+  timezoneCombobox().focus();
+  await user.keyboard('{Enter}');
+  const menu = await screen.findByRole('listbox', { name: 'Múi giờ' });
+  await user.click(within(menu).getByRole('option', { name: option }));
+}
 describe('Gateway Create Trip', () => {
+  it('blocks typed past dates and offers today in the date picker', async () => {
+    const { user, createTrip } = setup();
+    fireEvent.change(screen.getByLabelText('Tên chuyến đi'), { target: { value: 'Du lịch Huế' } });
+    const start = screen.getByLabelText('Ngày đi');
+    const end = screen.getByLabelText('Ngày về');
+    fireEvent.change(start, { target: { value: '31/10/2026' } });
+    fireEvent.change(end, { target: { value: '31/10/2026' } });
+    expect(start).toHaveAccessibleDescription('Ngày đi không thể là ngày trong quá khứ.');
+    expect(end).toHaveAccessibleDescription('Ngày về không thể là ngày trong quá khứ.');
+    await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
+    expect(createTrip).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Lịch khởi hành' }));
+    const calendar = screen.getByRole('dialog', { name: 'Lịch khởi hành' });
+    expect(within(calendar).getByRole('button', { name: 'Tháng trước' })).toBeDisabled();
+    await user.click(within(calendar).getByRole('button', { name: '01/11/2026' }));
+    expect(start).toHaveValue('01/11/2026');
+    expect(start).not.toHaveAccessibleDescription('Ngày đi không thể là ngày trong quá khứ.');
+    expect(end).toHaveAccessibleDescription('Ngày về không thể là ngày trong quá khứ.');
+  });
+
+  it('dismisses the destination card without clearing the draft or submitting the form', async () => {
+    const { user, createTrip } = setup();
+    const mapPreview = within(screen.getByRole('complementary', { name: 'Bản đồ điểm đến' }));
+    const destination = screen.getByRole('combobox', { name: 'Điểm đến chính' });
+    await user.click(mapPreview.getByRole('button', { name: /^Huế/ }));
+    await user.click(mapPreview.getByRole('button', { name: 'Đóng thẻ điểm đến' }));
+
+    expect(mapPreview.queryByText('Điểm đến đã chọn')).not.toBeInTheDocument();
+    expect(mapPreview.getByText('Đang xem bản đồ Huế')).toBeInTheDocument();
+    expect(mapPreview.getByRole('heading', { name: 'Bản đồ điểm đến' })).toHaveFocus();
+    expect(destination).toHaveValue('Huế');
+    expect(createTrip).not.toHaveBeenCalled();
+
+    await user.click(mapPreview.getByRole('button', { name: /^Phú Quốc/ }));
+    expect(mapPreview.getByText('Điểm đến đã chọn')).toBeInTheDocument();
+    await user.click(mapPreview.getByRole('button', { name: /^Huế/ }));
+    expect(mapPreview.getByRole('button', { name: 'Đóng thẻ điểm đến' })).toBeVisible();
+  });
+
+  it('debounces destination suggestions, discards stale results, and selects through the keyboard', async () => {
+    vi.stubEnv('VITE_GEOAPIFY_BROWSER_KEY', 'browser-key-for-tests');
+    let respondToFirst!: (response: Response) => void;
+    const firstResponse = new Promise<Response>((resolve) => {
+      respondToFirst = resolve;
+    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(firstResponse)
+      .mockResolvedValueOnce(
+        Response.json({
+          results: [
+            {
+              place_id: 'hoi-an',
+              address_line1: 'Phố cổ Hội An',
+              address_line2: 'Quảng Nam, Việt Nam',
+              lat: 15.88,
+              lon: 108.33,
+            },
+          ],
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { user } = setup();
+    const destination = screen.getByRole('combobox', { name: 'Điểm đến chính' });
+    await user.click(destination);
+
+    vi.useFakeTimers();
+    const advance = (ms = 350) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    try {
+      fireEvent.change(destination, { target: { value: 'Đ' } });
+      await advance();
+      expect(fetchMock).not.toHaveBeenCalled();
+
+      fireEvent.change(destination, { target: { value: 'Đà' } });
+      await advance(349);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await advance(1);
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const firstSignal = fetchMock.mock.calls[0]![1]?.signal;
+      expect(firstSignal?.aborted).toBe(false);
+
+      fireEvent.change(destination, { target: { value: 'Hội An' } });
+      expect(firstSignal?.aborted).toBe(true);
+      await advance();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const query = new URL(String(fetchMock.mock.calls[1]![0])).searchParams;
+      expect(query.get('text')).toBe('Hội An');
+      expect(query.get('limit')).toBe('5');
+
+      await act(async () => {
+        respondToFirst(
+          Response.json({
+            results: [
+              { place_id: 'da-nang', address_line1: 'Sân bay Đà Nẵng', lat: 16.04, lon: 108.2 },
+            ],
+          }),
+        );
+      });
+      const menu = screen.getByRole('listbox', { name: 'Gợi ý điểm đến' });
+      const option = within(menu).getByRole('option', { name: /Phố cổ Hội An/ });
+      expect(
+        within(menu).queryByRole('option', { name: /Sân bay Đà Nẵng/ }),
+      ).not.toBeInTheDocument();
+      fireEvent.keyDown(destination, { key: 'ArrowDown' });
+      expect(destination).toHaveAttribute('aria-activedescendant', option.id);
+      fireEvent.keyDown(destination, { key: 'Enter' });
+      expect(destination).toHaveValue('Phố cổ Hội An');
+      expect(screen.queryByRole('listbox', { name: 'Gợi ý điểm đến' })).not.toBeInTheDocument();
+      await advance();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('focuses invalid fields before making a request and accepts a corrected timezone', async () => {
     const { user, createTrip } = setup();
     expect(screen.getByRole('form', { name: 'Thông tin cơ bản' })).toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Bản đồ điểm đến' })).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: 'Điểm đến chính' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Điểm đến chính')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Phong cách chuyến đi' })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Mẫu chuyến đi' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
@@ -43,8 +189,7 @@ describe('Gateway Create Trip', () => {
     expect(createTrip).not.toHaveBeenCalled();
 
     await fill(user);
-    const timezonePreset = screen.getByLabelText('Múi giờ');
-    await user.selectOptions(timezonePreset, '__custom__');
+    await chooseTimezone(user, 'Múi giờ khác — nhập mã IANA');
     const timezone = screen.getByLabelText('Múi giờ IANA');
     await user.type(timezone, 'Not/A_Timezone');
     await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
@@ -52,7 +197,7 @@ describe('Gateway Create Trip', () => {
     expect(screen.getByText('Vui lòng nhập múi giờ IANA hợp lệ.')).toBeInTheDocument();
     expect(createTrip).not.toHaveBeenCalled();
 
-    await user.selectOptions(timezonePreset, 'Asia/Ho_Chi_Minh');
+    await chooseTimezone(user, 'Việt Nam — UTC+07:00');
     await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     await waitFor(() => expect(createTrip).toHaveBeenCalledOnce());
     expect(createTrip.mock.calls[0]![0].intent.timezone).toBe('Asia/Ho_Chi_Minh');
@@ -108,7 +253,7 @@ describe('Gateway Create Trip', () => {
   it('freezes and restores the exact uncertain intent across reload', async () => {
     const { user, createTrip, unmount } = setup();
     await fill(user);
-    await user.type(screen.getByRole('textbox', { name: 'Điểm đến chính' }), 'Hội An');
+    await user.type(screen.getByLabelText('Điểm đến chính'), 'Hội An');
     await user.click(screen.getByRole('button', { name: '3 thành viên' }));
     await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     await waitFor(() => expect(createTrip).toHaveBeenCalledTimes(1));
@@ -134,7 +279,7 @@ describe('Gateway Create Trip', () => {
   it('keeps a custom IANA timezone and its date serialization across an uncertain retry', async () => {
     const { user, createTrip, unmount } = setup();
     await fill(user);
-    await user.selectOptions(screen.getByLabelText('Múi giờ'), '__custom__');
+    await chooseTimezone(user, 'Múi giờ khác — nhập mã IANA');
     await user.type(screen.getByLabelText('Múi giờ IANA'), 'America/New_York');
     await user.click(screen.getByRole('button', { name: 'Tạo chuyến đi' }));
     await waitFor(() => expect(createTrip).toHaveBeenCalledOnce());
@@ -146,7 +291,8 @@ describe('Gateway Create Trip', () => {
     });
     unmount();
     const next = setup();
-    expect(screen.getByLabelText('Múi giờ')).toHaveValue('__custom__');
+    expect(timezoneCombobox()).toHaveTextContent('Múi giờ khác — nhập mã IANA');
+    expect(timezoneCombobox()).toBeDisabled();
     expect(screen.getByLabelText('Múi giờ IANA')).toHaveValue('America/New_York');
     await next.user.click(screen.getByRole('button', { name: 'Thử lại đúng yêu cầu cũ' }));
     expect(next.createTrip.mock.calls[0]![0].intent).toEqual(intent);
@@ -163,6 +309,14 @@ describe('Gateway Create Trip', () => {
       .mockResolvedValue(detail.data);
     const { createTrip, user } = setup('actor-A', { uploadCover });
     await fill(user);
+    const preset = screen.getByRole('button', { name: 'Chọn ảnh bìa Bầu trời xanh' });
+    await user.click(preset);
+    const remove = screen.getByRole('button', { name: 'Bỏ ảnh bìa' });
+    expect(remove.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+    await user.click(remove);
+    expect(preset).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('button', { name: 'Bỏ ảnh bìa' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Chọn ảnh bìa')).toHaveFocus();
     const file = new File(['image'], 'trip-cover.png', { type: 'image/png' });
     await user.upload(screen.getByLabelText('Chọn ảnh bìa'), file);
     expect(uploadCover).not.toHaveBeenCalled();

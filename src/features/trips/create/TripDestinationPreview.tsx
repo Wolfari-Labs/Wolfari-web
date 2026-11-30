@@ -1,3 +1,6 @@
+import { useRef, useState } from 'react';
+import { Button } from '../../../shared/components/Button';
+import { Icon } from '../../../shared/components/Icon';
 import destinationPhoto from '../../../shared/assets/figma/06bd1.png';
 import destinationThumb1 from '../../../shared/assets/figma/ead32.svg';
 import destinationThumb2 from '../../../shared/assets/figma/5b6b8.svg';
@@ -11,6 +14,7 @@ import thumbNinhBinh from '../../../shared/assets/v2/destination-ninhbinh.jpg';
 import thumbHue from '../../../shared/assets/v2/destination-hue.jpg';
 import { GeoapifyMap } from '../../map/GeoapifyMap';
 import type { MapCenter, MapPoint } from '../../map/GeoapifyMap';
+import type { DestinationSuggestion } from './destination-autocomplete';
 import styles from './CreateTripPage.module.css';
 
 const defaultMapCenter: MapCenter = { latitude: 16.0544, longitude: 108.2022 };
@@ -84,57 +88,90 @@ export function TripDestinationMobilePreview({ destination }: { destination: str
 
 export function TripDestinationPreview({
   destination,
+  selectedPlace,
   onSelect,
   label = 'Gợi ý điểm đến',
   disabled,
 }: {
   destination: string;
+  selectedPlace?: DestinationSuggestion | null;
   onSelect: (name: string) => void;
   label?: string;
   disabled?: boolean;
 }) {
   const selected = destinations.find((item) => item.name === destination);
-  const mapPoints: MapPoint[] = selected
-    ? [
-        {
-          id: selected.name,
-          name: selected.name,
-          ...selected.coordinates,
-          number: 1,
-          selected: true,
-          clusterable: false,
-        },
-      ]
-    : [];
+  const coordinates = selectedPlace ?? selected?.coordinates;
+  const selectedId = selectedPlace?.id ?? selected?.name ?? null;
+  const mapHeading = useRef<HTMLHeadingElement>(null);
+  const cardKey = selectedId ?? destination;
+  const [dismissedCardKey, setDismissedCardKey] = useState<string | null>(null);
+  if (dismissedCardKey !== null && dismissedCardKey !== cardKey) setDismissedCardKey(null);
+  const mapPoints: MapPoint[] =
+    coordinates && selectedId
+      ? [
+          {
+            id: selectedId,
+            name: destination,
+            latitude: coordinates.latitude,
+            longitude: coordinates.longitude,
+            number: 1,
+            selected: true,
+            clusterable: false,
+          },
+        ]
+      : [];
 
   return (
     <aside className={styles.destinationPanel} aria-label={label}>
       <div className={styles.mapCard}>
-        <h2>Bản đồ điểm đến</h2>
+        <h2 ref={mapHeading} tabIndex={-1}>
+          Bản đồ điểm đến
+        </h2>
         <div className={styles.mapArea}>
           <GeoapifyMap
             points={mapPoints}
-            selectedId={selected?.name ?? null}
-            focus={selected?.coordinates ?? defaultMapCenter}
+            selectedId={selectedId}
+            onSelect={() => setDismissedCardKey(null)}
+            focus={coordinates ?? defaultMapCenter}
             initialView={defaultMapCenter}
             embedded
             scrollWheelZoom
+            zoomPosition="topright"
           />
           <span className={styles.mapHint}>
-            {selected
-              ? `Đang xem bản đồ ${selected.name}`
+            {coordinates
+              ? `Đang xem bản đồ ${destination}`
               : destination
-                ? 'Chọn gợi ý bên dưới để ghim vị trí lên bản đồ'
+                ? 'Chọn một gợi ý để ghim vị trí lên bản đồ'
                 : 'Chọn một nơi để bắt đầu hành trình'}
           </span>
-          <div className={styles.selectedDestination}>
-            <img src={selected?.thumb ?? thumbDaNang} alt="" />
-            <div>
-              <small>Điểm đến đã chọn</small>
-              <strong>{destination || 'Chưa chọn điểm đến'}</strong>
-              <span>{selected?.caption ?? 'Chọn từ danh sách gợi ý bên dưới'}</span>
+          {dismissedCardKey !== cardKey && (
+            <div className={styles.selectedDestination}>
+              <img src={selected?.thumb ?? thumbDaNang} alt="" />
+              <div>
+                <small>Điểm đến đã chọn</small>
+                <strong>{destination || 'Chưa chọn điểm đến'}</strong>
+                <span>
+                  {selectedPlace?.address ??
+                    selected?.caption ??
+                    (coordinates ? 'Đã ghim trên bản đồ' : 'Chọn từ danh sách gợi ý')}
+                </span>
+              </div>
+              {destination && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className={styles.closeDestinationCard}
+                  aria-label="Đóng thẻ điểm đến"
+                  icon={<Icon name="close" size={18} />}
+                  onClick={() => {
+                    setDismissedCardKey(cardKey);
+                    mapHeading.current?.focus({ preventScroll: true });
+                  }}
+                />
+              )}
             </div>
-          </div>
+          )}
         </div>
       </div>
       <div className={styles.suggestions}>
@@ -146,7 +183,10 @@ export function TripDestinationPreview({
               type="button"
               disabled={disabled}
               aria-pressed={destination === item.name}
-              onClick={() => onSelect(item.name)}
+              onClick={() => {
+                setDismissedCardKey(null);
+                onSelect(item.name);
+              }}
             >
               <img src={item.thumb} alt="" />
               <span>

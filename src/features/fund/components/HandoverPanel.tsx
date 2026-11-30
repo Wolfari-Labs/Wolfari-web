@@ -4,8 +4,6 @@ import type { TripDetailViewModel } from '../../trips/model/trip-detail';
 import type { MembershipViewModel } from '../../members/model/members';
 import type { FinanceCommandKind } from '../../../shared/types/operations';
 import { FinanceAction, type FinanceField } from './FinanceAction';
-import { Alert } from '../../../shared/components/Alert';
-import { Button } from '../../../shared/components/Button';
 import { ContentState } from '../../../shared/components/ContentState';
 import { toDomainError } from '../../../shared/lib/runtime-validation';
 import { Badge } from '../../../shared/components/Ui';
@@ -94,11 +92,7 @@ export function HandoverPanel({
         chịu trách nhiệm; tiền được chuyển giữa hai người bên ngoài ứng dụng và số dư sổ quỹ không
         đổi.
       </p>
-      {!open && (
-        <Alert tone="info">
-          Quỹ không còn ở trạng thái mở nên không thể bàn giao người giữ quỹ.
-        </Alert>
-      )}
+      {!open && <p>Chỉ có thể bàn giao khi quỹ đang mở.</p>}
       {owner &&
         open &&
         !active &&
@@ -177,9 +171,9 @@ export function HandoverPanel({
               </dl>
             )}
             {row.status === 'ACCEPTED' && row.snapshot_stale && (
-              <Alert tone="warning">
+              <p>
                 Số liệu quỹ đã thay đổi sau khi chốt. Cập nhật bản chốt rồi cả hai bên xác nhận lại.
-              </Alert>
+              </p>
             )}
             {row.status === 'ACCEPTED' && !row.snapshot_stale && (
               <p>
@@ -246,9 +240,6 @@ export function HandoverPanel({
           </article>
         );
       })}
-      <Button variant="plain" disabled={query.isFetching} onClick={() => void query.refetch()}>
-        Tải lại bàn giao
-      </Button>
     </section>
   );
 }

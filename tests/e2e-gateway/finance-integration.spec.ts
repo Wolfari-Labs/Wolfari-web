@@ -1,4 +1,5 @@
 import { test, expect, login } from './gateway-fixture';
+import { openFinanceRowActions } from '../helpers/finance-row-actions';
 import AxeBuilder from '@axe-core/playwright';
 const tripId = '11111111-1111-4111-8111-111111111111',
   fundId = '77777777-1111-4111-8111-111111111111',
@@ -105,14 +106,34 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   await login(page);
   await page.goto(`/trips/${tripId}/fund`);
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true });
   await page.getByRole('button', { name: 'Khoản chi', exact: true }).click();
   await page.getByRole('button', { name: 'Tạo đề nghị chi', exact: true }).click();
+  await expect(settings.getByRole('form', { name: 'Tạo đề nghị chi' })).toBeVisible();
+  await expect(settings.getByRole('searchbox', { name: 'Tìm khoản chi', exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await page.getByLabel('Tên khoản chi').fill('Khách sạn');
+  await settings.getByRole('button', { name: 'Quay lại', exact: true }).click();
+  const discard = page.getByRole('alertdialog', { name: 'Đóng biểu mẫu?' });
+  await expect(discard).toBeVisible();
+  await expect(page.getByRole('dialog', { includeHidden: true })).toHaveCount(1);
+  await expect(discard.getByRole('button', { name: 'Tiếp tục nhập' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(discard.getByRole('button', { name: 'Đóng biểu mẫu' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(discard.getByRole('button', { name: 'Tiếp tục nhập' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(discard).toHaveCount(0);
+  await expect(settings.getByLabel('Tên khoản chi')).toHaveValue('Khách sạn');
   await page.getByLabel('Số tiền VND').fill('200000');
   await page.getByRole('button', { name: 'Xác nhận · Tạo đề nghị chi', exact: true }).click();
   const row = page.getByRole('article', { name: 'Khách sạn' });
   await expect(row).toContainText('Bản nháp');
   expect(fund.current_balance).toBe('500000');
+  await expect(row.getByRole('button', { name: 'Sửa nháp', exact: true })).toHaveCount(0);
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Sửa nháp', exact: true }).click();
   await page.getByLabel('Mô tả').fill('Đề nghị chi TEST');
   await page.getByRole('button', { name: 'Xác nhận · Sửa nháp', exact: true }).click();
@@ -135,13 +156,7 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   expect(new Set(keys).size).toBe(6);
   await expect(row.getByRole('button', { name: 'Xóa nháp' })).toHaveCount(0);
   await page.setViewportSize({ width: 402, height: 850 });
-  await expect
-    .poll(() =>
-      page
-        .getByRole('dialog', { name: 'Cài đặt quỹ nhóm' })
-        .evaluate((el) => el.scrollWidth <= el.clientWidth),
-    )
-    .toBe(true);
+  await expect.poll(() => settings.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
   ).toEqual([]);
@@ -156,6 +171,7 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   await page.getByLabel('Số tiền VND').fill('200000');
   await page.getByRole('button', { name: 'Xác nhận · Tạo đề nghị chi', exact: true }).click();
   await expect(row).toContainText('Bản nháp');
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Xóa nháp', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Xóa nháp', exact: true }).click();
   await expect(row).toHaveCount(0);
@@ -164,6 +180,7 @@ test('HTTP mock: expense draft submit confirm; responsive permissions and exact 
   await page.getByLabel('Tên khoản chi').fill('Khách sạn');
   await page.getByLabel('Số tiền VND').fill('200000');
   await page.getByRole('button', { name: 'Xác nhận · Tạo đề nghị chi', exact: true }).click();
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Gửi đề nghị', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Gửi đề nghị', exact: true }).click();
   await row.getByRole('button', { name: 'Từ chối khoản chi', exact: true }).click();
@@ -243,13 +260,12 @@ for (const scenario of ['member', 'owner-not-holder', 'CLOSING', 'CLOSED', 'arch
     await expect(row).toBeVisible();
     await expect(row.getByRole('button', { name: 'Rút đề nghị', exact: true })).toHaveCount(0);
     if (['member', 'owner-not-holder'].includes(scenario)) {
-      await expect(
-        row.getByRole('button', { name: 'Xác nhận khoản chi', exact: true }),
-      ).toHaveCount(0);
+      await expect(row.getByRole('button', { name: /^Thao tác / })).toHaveCount(0);
     } else {
       await expect(
         page.getByRole('button', { name: 'Tạo đề nghị chi', exact: true }),
       ).toBeDisabled();
+      await openFinanceRowActions(row);
       await expect(
         row.getByRole('button', { name: 'Xác nhận khoản chi', exact: true }),
       ).toBeDisabled();

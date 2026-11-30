@@ -1,3 +1,4 @@
+import { chooseDropdownOption } from './helpers/select-dropdown';
 import { StrictMode, useState } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -214,11 +215,11 @@ describe('invitation token and response flow', () => {
     act(() => manager.set('authenticated'));
     await screen.findByRole('button', { name: 'Chấp nhận' });
   });
-  it('missing/malformed token offers the link or a join code instead', () => {
+  it('offers the join-code form when the token is missing or malformed', () => {
     capture('invalid');
     const repo = repository();
     mount(repo);
-    expect(screen.getByText(/Mở liên kết trong email hoặc nhập mã mời/)).toBeVisible();
+    expect(screen.getByRole('form', { name: 'Nhập mã mời' })).toBeVisible();
     expect(screen.getByLabelText(/Mã mời/)).toBeVisible();
     expect(repo.previewInvitation).not.toHaveBeenCalled();
     expect(sessionStorage.getItem(pendingKey)).toBeNull();
@@ -444,7 +445,7 @@ describe('Owner invitation management', () => {
         }),
       );
       mount(repo, <InvitationManagement trip={trip} />);
-      await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+      await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
       await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
       await screen.findByText(link);
       const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -475,7 +476,8 @@ describe('Owner invitation management', () => {
     mount(repo, <InvitationManagement trip={trip} />);
     await userEvent.type(screen.getByLabelText('Email người nhận'), ' Guest@Example.COM ');
     await userEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
-    await screen.findByText(/Yêu cầu gửi lời mời đã được tiếp nhận/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gửi lời mời' })).toBeEnabled());
+    expect(screen.queryByText(/Yêu cầu gửi lời mời đã được tiếp nhận/)).not.toBeInTheDocument();
     expect(repo.createInvitation).toHaveBeenCalledWith(
       expect.objectContaining({
         intent: expect.objectContaining({
@@ -493,7 +495,7 @@ describe('Owner invitation management', () => {
       success({ invitation: { ...item, invitationType: 'LINK', email: null }, oneTimeLink: link }),
     );
     const { client } = mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await screen.findByText(link);
     expect(vi.mocked(repo.createInvitation!).mock.calls[0]![0].intent).not.toHaveProperty('email');
@@ -518,7 +520,7 @@ describe('Owner invitation management', () => {
       success({ invitation: { ...item, invitationType: 'LINK', email: null }, oneTimeLink: link }),
     );
     mount(repo, <ActiveManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await screen.findByText(link);
     await userEvent.click(screen.getByRole('button', { name: 'Rời tab' }));
@@ -539,7 +541,7 @@ describe('Owner invitation management', () => {
         }),
     );
     mount(repo, <ActiveManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await userEvent.click(screen.getByRole('button', { name: 'Rời tab' }));
     await act(async () =>
@@ -565,10 +567,10 @@ describe('Owner invitation management', () => {
         }),
       );
     mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' }));
-    await screen.findByText(/Không thể khôi phục liên kết/);
+    await screen.findByText(/Không nhận được liên kết để hiển thị/);
     const calls = vi.mocked(repo.createInvitation!).mock.calls;
     expect(calls[0]![0].intent).toEqual(calls[1]![0].intent);
   });
@@ -618,7 +620,8 @@ describe('Owner invitation management', () => {
     const first = vi.mocked(repo.createInvitation!).mock.calls[0]![0];
 
     await userEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
-    await screen.findByText(/Yêu cầu gửi lời mời đã được tiếp nhận/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gửi lời mời' })).toBeEnabled());
+    expect(screen.queryByText(/Yêu cầu gửi lời mời đã được tiếp nhận/)).not.toBeInTheDocument();
     const second = vi.mocked(repo.createInvitation!).mock.calls[1]![0];
     expect(second.intent).toMatchObject({
       invitationType: 'EMAIL',
@@ -695,7 +698,10 @@ describe('Owner invitation management', () => {
       expect(within(row).queryByRole('button', { name: 'Thu hồi' })).not.toBeInTheDocument();
     }
     await userEvent.click(within(ownRow).getByRole('button', { name: 'Gửi lại' }));
-    await screen.findByText(/Yêu cầu gửi lại đã được tiếp nhận/);
+    await waitFor(() =>
+      expect(within(ownRow).getByRole('button', { name: 'Gửi lại' })).toBeEnabled(),
+    );
+    expect(screen.queryByText(/Yêu cầu gửi lại đã được tiếp nhận/)).not.toBeInTheDocument();
     await userEvent.click(within(ownRow).getByRole('button', { name: 'Thu hồi' }));
     await userEvent.click(within(ownRow).getByRole('button', { name: 'Xác nhận thu hồi' }));
     expect(repo.resendInvitation).toHaveBeenCalledTimes(1);
@@ -806,7 +812,7 @@ describe('Owner invitation management', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Tải thêm lời mời' }));
     await screen.findByText('second@example.com');
     expect(screen.getAllByText('guest@example.com')).toHaveLength(1);
-    await userEvent.selectOptions(screen.getByLabelText('Trạng thái lời mời'), 'REVOKED');
+    await chooseDropdownOption('Trạng thái lời mời', 'Đã thu hồi');
     await waitFor(() =>
       expect(vi.mocked(repo.listInvitations).mock.calls.at(-1)?.[0]).toMatchObject({
         status: 'REVOKED',

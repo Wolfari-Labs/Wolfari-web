@@ -11,6 +11,7 @@ export function Drawer({
   overlayClassName = '',
   initialFocusRef,
   returnFocusRef,
+  onEscapeKeyDown,
   showHeader = true,
   children,
 }: {
@@ -22,6 +23,7 @@ export function Drawer({
   overlayClassName?: string;
   initialFocusRef?: RefObject<HTMLElement | null>;
   returnFocusRef?: RefObject<HTMLElement | null>;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   showHeader?: boolean;
   children: ReactNode;
 }) {
@@ -40,6 +42,7 @@ export function Drawer({
         <Dialog.Overlay className={`${styles.backdrop} ${overlayClassName}`} />
         <Dialog.Content
           aria-describedby={undefined}
+          {...(onEscapeKeyDown ? { onEscapeKeyDown } : {})}
           className={`${styles.drawer} ${side === 'center' ? styles.center : side === 'right' ? styles.right : ''} ${className}`}
           onOpenAutoFocus={(event) => {
             if (initialFocusRef?.current) {

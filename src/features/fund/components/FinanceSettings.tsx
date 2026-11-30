@@ -1,32 +1,34 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Drawer } from '../../../shared/components/Drawer';
 import { Icon, type IconName } from '../../../shared/components/Icon';
-import styles from './FinanceOverlay.module.css';
+import type { FundViewerRole } from '../model/fund';
+import { FinanceListHeaderContext } from './FinanceList';
+import styles from './FinanceSettings.module.css';
 
 export type FinanceSection =
   | 'audit'
-  | 'payments'
   | 'notes'
   | 'general'
-  | 'members'
   | 'contributions'
   | 'expenses'
   | 'refunds'
   | 'receiving'
-  | 'bank-transfers'
   | 'handover'
   | 'closure';
 
+const managerSections = new Set<FinanceSection>(['refunds', 'receiving', 'handover', 'closure']);
+
+export function canViewFinanceSection(section: FinanceSection, role: FundViewerRole) {
+  return role !== 'MEMBER' || !managerSections.has(section);
+}
+
 const sections: readonly { id: FinanceSection; label: string; icon: IconName }[] = [
   { id: 'general', label: 'Thông tin chung', icon: 'settings' },
-  { id: 'members', label: 'Thành viên & quyền', icon: 'members' },
   { id: 'contributions', label: 'Đợt đóng góp', icon: 'fund' },
-  { id: 'payments', label: 'MoMo & đối soát', icon: 'refresh' },
   { id: 'expenses', label: 'Khoản chi', icon: 'down' },
   { id: 'notes', label: 'Ngoài quỹ', icon: 'fund' },
   { id: 'refunds', label: 'Hoàn tiền', icon: 'refresh' },
   { id: 'receiving', label: 'Thông tin nhận tiền', icon: 'fund' },
-  { id: 'bank-transfers', label: 'Chuyển khoản ngân hàng', icon: 'refresh' },
   { id: 'handover', label: 'Bàn giao Fund Holder', icon: 'members' },
   { id: 'closure', label: 'Đóng Finance', icon: 'close' },
   { id: 'audit', label: 'Lịch sử thao tác', icon: 'refresh' },
@@ -36,11 +38,6 @@ const sectionMeta: Record<
   FinanceSection,
   { eyebrow: string; heading: string; description: string }
 > = {
-  payments: {
-    eyebrow: 'QUỸ NHÓM / MOMO SANDBOX',
-    heading: 'MoMo & đối soát',
-    description: 'Thanh toán thử nghiệm và theo dõi kết quả xác nhận từ hệ thống.',
-  },
   audit: {
     eyebrow: 'QUỸ NHÓM / LỊCH SỬ THAO TÁC',
     heading: 'Lịch sử thao tác',
@@ -55,11 +52,6 @@ const sectionMeta: Record<
     eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / THÔNG TIN CHUNG',
     heading: 'Thông tin chung',
     description: 'Xem trạng thái và cập nhật ngân sách quỹ của chuyến đi.',
-  },
-  members: {
-    eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / THÀNH VIÊN & QUYỀN',
-    heading: 'Thành viên & quyền',
-    description: 'Xem vai trò Owner, Fund Holder và quyền thao tác theo SRS.',
   },
   contributions: {
     eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / ĐỢT ĐÓNG GÓP',
@@ -79,12 +71,7 @@ const sectionMeta: Record<
   receiving: {
     eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / THÔNG TIN NHẬN TIỀN',
     heading: 'Thông tin nhận tiền',
-    description: 'Quản lý đích nhận và xác nhận trách nhiệm của Fund Holder.',
-  },
-  'bank-transfers': {
-    eyebrow: 'QUỸ NHÓM / ĐỐI SOÁT NGÂN HÀNG',
-    heading: 'Chuyển khoản ngân hàng',
-    description: 'Xem giao dịch do ngân hàng ghi nhận và lưu kết quả xử lý những khoản cần xem xét.',
+    description: 'Quản lý các tài khoản nhận tiền của quỹ nhóm.',
   },
   handover: {
     eyebrow: 'QUỸ NHÓM / CÀI ĐẶT / BÀN GIAO FUND HOLDER',
@@ -105,7 +92,13 @@ const fundStatusLabel: Record<string, string> = {
   NOT_ENABLED: 'chưa bật',
 };
 
-export function FinanceOverlay({
+const roleLabels: Record<FundViewerRole, string> = {
+  OWNER: 'Chủ chuyến',
+  HOLDER: 'Người giữ quỹ',
+  MEMBER: 'Thành viên',
+};
+
+export function FinanceSettings({
   open,
   onDismiss,
   section,
@@ -114,12 +107,9 @@ export function FinanceOverlay({
   status,
   role,
   children,
-  context,
-  heading,
-  description,
   returnFocusRef,
   toolbar,
-  unframed = false,
+  count,
 }: {
   open: boolean;
   onDismiss: () => void;
@@ -127,17 +117,22 @@ export function FinanceOverlay({
   onSectionChange: (section: FinanceSection) => void;
   tripName: string;
   status: string;
-  role: string;
+  role: FundViewerRole;
   children: ReactNode;
-  context?: ReactNode;
-  heading?: string;
-  description?: string;
-  returnFocusRef?: RefObject<HTMLElement | null>;
+  returnFocusRef: RefObject<HTMLElement | null>;
   toolbar?: ReactNode;
-  unframed?: boolean;
+  count?: number | undefined;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const [listTools, setListTools] = useState<HTMLDivElement | null>(null);
+  const [listCreate, setListCreate] = useState<HTMLDivElement | null>(null);
   const meta = sectionMeta[section];
+  const listSection =
+    section === 'contributions' ||
+    section === 'receiving' ||
+    section === 'expenses' ||
+    section === 'notes' ||
+    section === 'refunds';
 
   useEffect(() => {
     if (open) headingRef.current?.focus({ preventScroll: true });
@@ -153,9 +148,27 @@ export function FinanceOverlay({
       overlayClassName={styles.financeBackdrop ?? ''}
       showHeader={false}
       initialFocusRef={headingRef}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
+      returnFocusRef={returnFocusRef}
+      onEscapeKeyDown={(event) => {
+        const menu =
+          event.target instanceof Element
+            ? event.target.closest('[data-finance-action-menu]')
+            : null;
+        const toggle = menu?.querySelector<HTMLButtonElement>(
+          '[data-finance-action-toggle][aria-expanded="true"]:enabled',
+        );
+        if (!toggle) return;
+        event.preventDefault();
+        toggle.click();
+        toggle.focus();
+      }}
     >
-      <div className={styles.frame} data-finance-overlay="true">
+      <div
+        className={styles.frame}
+        id="fund-settings"
+        data-finance-settings
+        data-finance-overlay="true"
+      >
         <header className={styles.header}>
           <div className={styles.headerIcon} aria-hidden="true">
             <Icon name="settings" size={30} />
@@ -182,52 +195,58 @@ export function FinanceOverlay({
                 <span>Quỹ {fundStatusLabel[status] ?? status} · VND</span>
               </div>
             </div>
-            <nav className={styles.nav}>
-              {sections.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={section === item.id ? 'page' : undefined}
-                  data-active={section === item.id ? 'true' : 'false'}
-                  onClick={() => onSectionChange(item.id)}
-                >
-                  <Icon name={item.icon} size={19} />
-                  <span>{item.label}</span>
-                </button>
-              ))}
+            <nav className={styles.nav} aria-label="Các phần cài đặt quỹ">
+              {sections
+                .filter((item) => canViewFinanceSection(item.id, role))
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    id={`fund-settings-${item.id}-toggle`}
+                    aria-controls="fund-settings-panel"
+                    type="button"
+                    aria-current={section === item.id ? 'page' : undefined}
+                    data-active={section === item.id ? 'true' : 'false'}
+                    onClick={() => onSectionChange(item.id)}
+                  >
+                    <Icon name={item.icon} size={19} />
+                    <span>{item.label}</span>
+                  </button>
+                ))}
             </nav>
             <p className={styles.permissionNote}>
               Quyền thao tác theo vai trò: chủ chuyến, thành viên và người giữ quỹ.
             </p>
           </aside>
-          <main className={styles.main}>
+          <section
+            className={styles.main}
+            id="fund-settings-panel"
+            aria-labelledby="fund-settings-heading"
+            data-list-section={listSection || undefined}
+          >
             <div className={styles.mainIntro}>
-              <span>{meta.eyebrow}</span>
-              <div className={styles.titleLine}>
-                <h2 ref={headingRef} tabIndex={-1}>
-                  {heading ?? meta.heading}
-                </h2>
+              {!listSection && <span>{meta.eyebrow}</span>}
+              <div className={styles.introLayout}>
+                <div className={styles.titleLine}>
+                  <h2 id="fund-settings-heading" ref={headingRef} tabIndex={-1}>
+                    {meta.heading}
+                  </h2>
+                  {count !== undefined && <span className={styles.count}>{count}</span>}
+                </div>
+                <p className={styles.introDescription}>{meta.description}</p>
                 <div className={styles.introActions}>
                   {toolbar}
-                  <span className={styles.role}>{role}</span>
+                  {listSection && <div ref={setListTools} className={styles.listHeaderSlot} />}
+                  <span className={styles.role}>{roleLabels[role]}</span>
+                  {listSection && <div ref={setListCreate} className={styles.listHeaderSlot} />}
                 </div>
               </div>
-              <p>{description ?? meta.description}</p>
             </div>
-            <div className={`${styles.contentGrid} ${context ? styles.withContext : ''}`}>
-              <section
-                className={`${styles.content} ${unframed ? styles.unframed : ''}`}
-                aria-label={heading ?? meta.heading}
-              >
+            <div className={styles.content}>
+              <FinanceListHeaderContext.Provider value={{ tools: listTools, create: listCreate }}>
                 {children}
-              </section>
-              {context && (
-                <aside className={styles.context} aria-label="Tình trạng và mục tiêu">
-                  {context}
-                </aside>
-              )}
+              </FinanceListHeaderContext.Provider>
             </div>
-          </main>
+          </section>
         </div>
         <footer className={styles.footer}>
           <span aria-hidden="true">ⓘ</span>

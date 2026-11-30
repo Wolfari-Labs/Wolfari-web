@@ -11,6 +11,13 @@ async function openOwnerMembers(page: Parameters<typeof login>[0]) {
   return region;
 }
 
+async function waitForPolicySave(page: Parameters<typeof login>[0], option: string) {
+  const policy = page.getByRole('radio', { name: option, exact: true });
+  await expect(policy).toBeEnabled();
+  await expect(policy).toBeChecked();
+  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toHaveCount(0);
+}
+
 test('HTTP mock: Members pagination preserves opaque cursors, deduplicates IDs, and reveals departed rows only on request', async ({
   page,
   gateway,
@@ -76,7 +83,7 @@ test('HTTP mock: active Owner saves basic policy and confirms it from the refres
   await page.getByRole('button', { name: 'Quyền sửa lịch trình' }).click();
   await page.getByRole('radio', { name: 'Mọi thành viên đang hoạt động', exact: true }).check();
   await page.getByRole('button', { name: 'Lưu quyền' }).click();
-  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  await waitForPolicySave(page, 'Mọi thành viên đang hoạt động');
 
   const writes = gateway.calls.filter(
     (call) => call.method === 'PUT' && call.path === `/api/v1/trips/${ownerTripId}/plan-policy`,
@@ -125,7 +132,7 @@ test('HTTP mock: policy conflict refetches membership revision and requires a ne
   ).toBe(1);
 
   await page.getByRole('button', { name: 'Lưu quyền' }).click();
-  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  await waitForPolicySave(page, 'Mọi thành viên đang hoạt động');
   writes = gateway.calls.filter(
     (call) => call.method === 'PUT' && call.path === `/api/v1/trips/${ownerTripId}/plan-policy`,
   );
@@ -157,7 +164,7 @@ test('HTTP mock: unknown policy outcome is not called saved and retry reuses the
     page.getByRole('radio', { name: 'Mọi thành viên đang hoạt động', exact: true }),
   ).toBeChecked();
   await page.getByRole('button', { name: 'Thử lại cùng yêu cầu quyền' }).click();
-  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  await waitForPolicySave(page, 'Mọi thành viên đang hoạt động');
   const writes = gateway.calls.filter(
     (call) => call.method === 'PUT' && call.path === `/api/v1/trips/${ownerTripId}/plan-policy`,
   );
@@ -180,12 +187,12 @@ test('HTTP mock: SELECTED uses membership IDs and OWNER_ONLY preserves inactive 
   ).toBeChecked();
   await page.getByRole('checkbox', { name: 'Member Gateway', exact: true }).check();
   await page.getByRole('button', { name: 'Lưu quyền' }).click();
-  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  await waitForPolicySave(page, 'Thành viên được chọn');
   const memberId = 'b1111111-1111-4111-8111-111111111111';
   expect(gateway.editorAssignments.get(ownerTripId)).toEqual([memberId]);
   await page.getByRole('radio', { name: 'Chỉ chủ chuyến', exact: true }).check();
   await page.getByRole('button', { name: 'Lưu quyền' }).click();
-  await expect(page.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  await waitForPolicySave(page, 'Chỉ chủ chuyến');
   expect(gateway.editorAssignments.get(ownerTripId)).toEqual([memberId]);
   const writes = gateway.calls.filter(
     (call) => call.method === 'PUT' && call.path.endsWith('/plan-policy'),

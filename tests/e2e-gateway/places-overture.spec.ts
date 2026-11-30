@@ -409,13 +409,20 @@ test('HTTP mock (d): an Overture POI shows its provenance and is added to Day 2'
     scheduled_date: '2026-11-02',
     position: 0,
   });
-  // The success link sits in the list view, hidden while the compact detail panel is open.
-  await expect(page.locator('a', { hasText: 'Xem lịch trình Ngày 2' })).toHaveCount(1);
+  const searchPanel = page.locator('[data-region="place-panel"]');
+  await expect(searchPanel.getByRole('link', { name: 'Xem lịch trình Ngày 2' })).toHaveCount(0);
+  await expect(searchPanel.getByText(`Đã thêm “${place.name}” vào Ngày 2.`)).toHaveCount(0);
+  await expect(detail.getByRole('link', { name: 'Xem trong lịch trình' })).toHaveAttribute(
+    'href',
+    `/trips/${tripId}/plan?day=2026-11-02`,
+  );
 
   // After reload the saved place has no search result: its ov- key still marks it Overture.
   await page.reload();
   const saved = page.locator('[data-region="place-list"] li').filter({ hasText: place.name });
   await expect(saved.getByText('Overture', { exact: true })).toBeVisible();
+  await searchPanel.getByRole('button', { name: 'Trong lịch · 1', exact: true }).click();
+  await expect(saved).toBeVisible();
   // Scheduled rows show their activity type, as before.
   await expect(saved).toContainText('Tham quan · Hải Châu, Đà Nẵng');
 });
@@ -613,7 +620,7 @@ test("HTTP mock (h) W14: search starts from the Trip's first saved place", async
   const keywords: URLSearchParams[] = [];
   await page.route('**/places/search?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
-    if (!params.has('bbox')) keywords.push(params);
+    if (params.get('q') === 'chua') keywords.push(params);
     return ok(route, []);
   });
   await login(page);

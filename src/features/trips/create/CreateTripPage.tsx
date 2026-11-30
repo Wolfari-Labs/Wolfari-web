@@ -6,7 +6,6 @@ import { paths } from '../../../app/route-paths';
 import { Alert } from '../../../shared/components/Alert';
 import { Button } from '../../../shared/components/Button';
 import { Input } from '../../../shared/components/Input';
-import { VietnameseDateInput } from '../../../shared/components/VietnameseDateInput';
 import { browserStorage, type StorageStatus } from '../../../shared/lib/browser-storage';
 import { Textarea } from '../../../shared/components/Textarea';
 import banner from '../../../shared/assets/figma/32882.svg';
@@ -35,6 +34,7 @@ import {
   type TripTemplate,
 } from './create-trip';
 import { CreateTripSuccess } from './CreateTripSuccess';
+import { CreateTripDates } from './CreateTripDates';
 import styles from './CreateTripPage.module.css';
 import { TripDestinationMobilePreview, TripDestinationPreview } from './TripDestinationPreview';
 
@@ -113,10 +113,14 @@ function PreviewCreateTripPage() {
 
   const update = <K extends keyof CreateTripDraftV2>(field: K, value: CreateTripDraftV2[K]) => {
     setDraft((current) => ({ ...current, [field]: value }));
-    if (field in errors) {
+    const isDateField = field === 'startDate' || field === 'endDate';
+    if (field in errors || isDateField) {
       setErrors((current) => {
         const next = { ...current };
-        delete next[field as CreateTripDraftField];
+        if (isDateField) {
+          delete next.startDate;
+          delete next.endDate;
+        } else delete next[field as CreateTripDraftField];
         return next;
       });
     }
@@ -353,27 +357,7 @@ function PreviewCreateTripPage() {
                 )}
               </div>
 
-              <div className={styles.dates}>
-                <VietnameseDateInput
-                  id="create-trip-startDate"
-                  label="Ngày đi"
-                  pickerLabel="Lịch khởi hành"
-                  value={draft.startDate}
-                  required
-                  error={errors.startDate}
-                  onValueChange={(value) => update('startDate', value)}
-                />
-                <VietnameseDateInput
-                  id="create-trip-endDate"
-                  label="Ngày về"
-                  pickerLabel="Lịch kết thúc"
-                  min={draft.startDate || undefined}
-                  value={draft.endDate}
-                  required
-                  error={errors.endDate}
-                  onValueChange={(value) => update('endDate', value)}
-                />
-              </div>
+              <CreateTripDates idPrefix="create-trip" dates={draft} errors={errors} onChange={update} />
 
               <fieldset className={styles.memberField}>
                 <legend>Số thành viên dự kiến</legend>
@@ -522,10 +506,17 @@ function PreviewCreateTripPage() {
               {requestMessage && <Alert live>{requestMessage}</Alert>}
 
               <div className={styles.actions}>
-                <Button type="button" variant="plain" onClick={discard}>
+                <Button
+                  type="button"
+                  variant="plain"
+                  className={styles.discardAction}
+                  onClick={discard}
+                >
                   Bỏ bản nháp
                 </Button>
-                <Link to={paths.trips}>Hủy</Link>
+                <Link to={paths.trips} className={styles.cancelAction}>
+                  Hủy
+                </Link>
                 <Button
                   ref={createActionRef}
                   type="submit"

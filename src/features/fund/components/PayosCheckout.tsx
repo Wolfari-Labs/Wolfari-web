@@ -11,8 +11,6 @@ import {
   type PaymentAttempt,
 } from '../model/payment';
 import type { CommandSession } from '../../../shared/types/operations';
-import { Alert } from '../../../shared/components/Alert';
-import { Button } from '../../../shared/components/Button';
 import { ContentState } from '../../../shared/components/ContentState';
 import { toDomainError } from '../../../shared/lib/runtime-validation';
 import { payosReturnKeys, payosReturnUrl, readPayosReturn } from '../../../shared/lib/payos-return';
@@ -37,12 +35,12 @@ export function fundReturnUrl(tripId: string): string | undefined {
 }
 
 /** Polls one payment attempt; on a terminal state the Fund projections are read again. */
-export function usePaymentAttempt(
+function usePaymentAttempt(
   runtime: FundRuntime,
   actor: string,
   tripId: string,
   attemptId: string,
-): { attempt: UseQueryResult<PaymentAttempt>; check: () => void } {
+): UseQueryResult<PaymentAttempt> {
   const client = useQueryClient();
   const [pollUntil, setPollUntil] = useState(() => Date.now() + POLL_WINDOW_MS);
   useEffect(() => setPollUntil(Date.now() + POLL_WINDOW_MS), [attemptId]);
@@ -67,13 +65,7 @@ export function usePaymentAttempt(
         predicate: (q) => q.queryKey[3] !== 'payment-attempt',
       });
   }, [settled, client, actor, tripId]);
-  return {
-    attempt,
-    check: () => {
-      setPollUntil(Date.now() + POLL_WINDOW_MS);
-      void attempt.refetch();
-    },
-  };
+  return attempt;
 }
 
 /**
@@ -126,7 +118,7 @@ export function useContributionPayment(
     op.intent.resourceId === contributionId &&
     !receipt &&
     !attemptId;
-  const { attempt, check } = usePaymentAttempt(runtime, actor, tripId, attemptId);
+  const attempt = usePaymentAttempt(runtime, actor, tripId, attemptId);
   // A new payment may start only when nothing is in flight or waiting for reconciliation. An
   // unreadable attempt counts as in flight, except one the server says does not exist.
   const missing = attempt.isError && toDomainError(attempt.error).code === 'RESOURCE_NOT_FOUND';
@@ -138,7 +130,6 @@ export function useContributionPayment(
   return {
     attemptId,
     attempt,
-    check,
     open,
     recoveryNeeded,
     retry: () => void session.retry(),
@@ -147,13 +138,7 @@ export function useContributionPayment(
 }
 
 /** Truthful status of one attempt: only the backend projection, never the payOS return query. */
-export function PaymentAttemptStatus({
-  attempt,
-  onCheck,
-}: {
-  attempt: UseQueryResult<PaymentAttempt>;
-  onCheck: () => void;
-}) {
+export function PaymentAttemptStatus({ attempt }: { attempt: UseQueryResult<PaymentAttempt> }) {
   if (attempt.isPending) return <ContentState state="loading" />;
   if (attempt.isError)
     return (
@@ -172,9 +157,7 @@ export function PaymentAttemptStatus({
         {row.amount.replace(/\B(?=(\d{3})+(?!\d))/g, '.')} ₫ · Cập nhật{' '}
         {new Date(row.updated_at).toLocaleString('vi-VN')}
       </p>
-      {row.needs_reconciliation && (
-        <Alert tone="warning">Cần người giữ quỹ đối soát. Không tạo thanh toán thay thế.</Alert>
-      )}
+      {row.needs_reconciliation && <p>Cần người giữ quỹ đối soát.</p>}
       {row.error_code && <p>{paymentErrorText(row.error_code)}</p>}
       {paymentLinkOpen(row) && (
         <a href={row.payment_url!} target="_blank" rel="noopener noreferrer">
@@ -191,9 +174,6 @@ export function PaymentAttemptStatus({
             : 'MoMo Sandbox — không chuyển tiền thật. Chỉ dữ liệu hệ thống mới xác nhận kết quả.'}
         </p>
       )}
-      <Button variant="outline" disabled={attempt.isFetching} onClick={onCheck}>
-        Kiểm tra trạng thái
-      </Button>
     </article>
   );
 }
@@ -210,69 +190,18 @@ export function usePayosReturn(
   refresh: () => void,
 ) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [hint, setHint] = useState(() => readPayosReturn(searchParams));
-  const [attemptId] = useState(() => {
-    try {
-      return hint ? (runtime.paymentRecovery?.load(actor, tripId) ?? '') : '';
-    } catch {
-      return '';
-    }
-  });
-  const { attempt, check } = usePaymentAttempt(runtime, actor, tripId, attemptId);
+  const [attemptId, setAttemptId] = useState('');
+  usePaymentAttempt(runtime, actor, tripId, attemptId);
   useEffect(() => {
-    const next = readPayosReturn(searchParams);
-    if (!next) return;
-    setHint(next);
+    if (!readPayosReturn(searchParams)) return;
+    try {
+      setAttemptId(runtime.paymentRecovery?.load(actor, tripId) ?? '');
+    } catch {
+      setAttemptId('');
+    }
     const rest = new URLSearchParams(searchParams);
     for (const key of payosReturnKeys) rest.delete(key);
     setSearchParams(rest, { replace: true });
     refresh();
-  }, [searchParams, setSearchParams, refresh]);
-  return { active: hint !== null, attemptId, attempt, check, dismiss: () => setHint(null) };
-}
-
-/** Neutral notice after the payOS return: "checking" until the Fund has been read again. */
-export function PayosReturnNotice({
-  state,
-  reading,
-  onShowContributions,
-  className,
-  actionsClassName,
-}: {
-  state: ReturnType<typeof usePayosReturn>;
-  /** The Fund projections are still being read again. */
-  reading: boolean;
-  onShowContributions?: (() => void) | undefined;
-  className?: string | undefined;
-  actionsClassName?: string | undefined;
-}) {
-  if (!state.active) return null;
-  const checking = reading || (!!state.attemptId && state.attempt.isPending);
-  return (
-    <section className={className} aria-label="Kết quả thanh toán payOS">
-      {checking ? (
-        <Alert tone="info">Đang kiểm tra kết quả thanh toán…</Alert>
-      ) : (
-        <>
-          <Alert tone="info">
-            Đã đọc lại quỹ từ hệ thống. Trang payOS không xác nhận khoản đóng: khoản đóng chỉ chuyển
-            “Đã xác nhận” khi hệ thống nhận được tiền.
-          </Alert>
-          {state.attemptId && (
-            <PaymentAttemptStatus attempt={state.attempt} onCheck={state.check} />
-          )}
-          <div className={actionsClassName}>
-            {onShowContributions && (
-              <Button variant="outline" onClick={onShowContributions}>
-                Xem khoản đóng
-              </Button>
-            )}
-            <Button variant="plain" onClick={state.dismiss}>
-              Đóng thông báo
-            </Button>
-          </div>
-        </>
-      )}
-    </section>
-  );
+  }, [searchParams, setSearchParams, refresh, runtime, actor, tripId]);
 }

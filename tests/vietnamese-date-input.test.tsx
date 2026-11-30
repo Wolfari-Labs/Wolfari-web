@@ -1,11 +1,19 @@
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { VietnameseDateInput } from '../src/shared/components/VietnameseDateInput';
 import { validCalendarDate } from '../src/shared/lib/calendar';
 
-function Example({ initial = '' }: { initial?: string }) {
+function Example({
+  initial = '',
+  min = '2026-01-01',
+  max,
+}: {
+  initial?: string;
+  min?: string;
+  max?: string;
+}) {
   const [value, setValue] = useState(initial);
   return (
     <>
@@ -15,46 +23,71 @@ function Example({ initial = '' }: { initial?: string }) {
         pickerLabel="Lịch khởi hành"
         value={value}
         onValueChange={setValue}
-        min="2026-01-01"
+        min={min}
+        {...(max ? { max } : {})}
       />
       <output data-testid="value">{value}</output>
       <output data-testid="valid">{String(validCalendarDate(value))}</output>
+      <button type="button">Tiếp tục</button>
     </>
   );
 }
 
-it('renders ISO draft dates in Vietnamese order and lets users edit and clear them', async () => {
+it('formats digits as a Vietnamese date and keeps ISO values when editing or clearing', async () => {
+  const user = userEvent.setup();
   render(<Example initial="2026-12-05" />);
   const field = screen.getByLabelText('Ngày đi');
   expect(field).toHaveValue('05/12/2026');
-  await userEvent.clear(field);
-  await userEvent.type(field, '13/11/2026');
+  await user.clear(field);
+  await user.type(field, '13112026');
   expect(field).toHaveValue('13/11/2026');
   expect(screen.getByTestId('value')).toHaveTextContent('2026-11-13');
-  await userEvent.clear(field);
+  await user.clear(field);
+  await user.paste('05/12/2026');
+  expect(field).toHaveValue('05/12/2026');
+  expect(screen.getByTestId('value')).toHaveTextContent('2026-12-05');
+  fireEvent.change(field, { target: { value: '2026-12-06' } });
+  expect(field).toHaveValue('06/12/2026');
+  expect(screen.getByTestId('value')).toHaveTextContent('2026-12-06');
+  await user.clear(field);
   expect(screen.getByTestId('value')).toBeEmptyDOMElement();
 });
 
 it('preserves invalid and partial input for validation rather than rolling dates over', async () => {
+  const user = userEvent.setup();
   render(<Example />);
   const field = screen.getByLabelText('Ngày đi');
-  await userEvent.type(field, '31/02/2026');
+  await user.type(field, '31022026');
   expect(field).toHaveValue('31/02/2026');
   expect(screen.getByTestId('valid')).toHaveTextContent('false');
-  await userEvent.clear(field);
-  await userEvent.type(field, '29/02/2028');
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('alert')).toHaveTextContent('Ngày không hợp lệ.');
+  expect(field).toHaveAccessibleDescription(/Ngày không hợp lệ\./);
+  await user.clear(field);
+  await user.type(field, '29022028');
   expect(screen.getByTestId('valid')).toHaveTextContent('true');
-  await userEvent.clear(field);
-  await userEvent.type(field, '29/02/');
-  expect(field).toHaveValue('29/02/');
+  expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  await user.clear(field);
+  await user.type(field, '29022');
+  expect(field).toHaveValue('29/02/2');
   expect(screen.getByTestId('valid')).toHaveTextContent('false');
+  await user.click(screen.getByRole('button', { name: 'Tiếp tục' }));
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByRole('alert')).toHaveTextContent('Ngày không hợp lệ.');
 });
 
-it('keeps the native calendar and its ISO minimum while displaying its selection as dd/mm/yyyy', () => {
-  render(<Example />);
-  const picker = screen.getByLabelText('Lịch khởi hành');
-  expect(picker).toHaveAttribute('min', '2026-01-01');
-  fireEvent.change(picker, { target: { value: '2026-12-31' } });
-  expect(screen.getByLabelText('Ngày đi')).toHaveValue('31/12/2026');
-  expect(screen.getByTestId('value')).toHaveTextContent('2026-12-31');
+it('opens the calendar from the text field and restricts selection to the supplied ISO bounds', async () => {
+  const user = userEvent.setup();
+  render(<Example initial="2026-12-15" min="2026-12-14" max="2026-12-17" />);
+  const field = screen.getByLabelText('Ngày đi');
+  await user.click(field);
+  const calendar = within(await screen.findByRole('dialog', { name: 'Lịch khởi hành' }));
+  expect(calendar.getByRole('button', { name: '13/12/2026' })).toBeDisabled();
+  expect(calendar.getByRole('button', { name: '14/12/2026' })).toBeEnabled();
+  expect(calendar.getByRole('button', { name: '18/12/2026' })).toBeDisabled();
+  await user.click(calendar.getByRole('button', { name: '17/12/2026' }));
+  expect(field).toHaveValue('17/12/2026');
+  expect(screen.getByTestId('value')).toHaveTextContent('2026-12-17');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

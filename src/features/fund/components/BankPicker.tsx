@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Bank } from '../model/runtime-fund';
 import { Input } from '../../../shared/components/Input';
-import { Select } from '../../../shared/components/Select';
+import { DropdownSelect } from '../../../shared/components/DropdownSelect';
 import { Button } from '../../../shared/components/Button';
 
 export function BankPicker({
@@ -11,6 +11,7 @@ export function BankPicker({
   retry,
   value,
   onChange,
+  searchable = true,
 }: {
   banks: readonly Bank[] | null;
   loading: boolean;
@@ -18,17 +19,21 @@ export function BankPicker({
   retry: () => void;
   value: string;
   onChange: (value: string) => void;
+  searchable?: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [manual, setManual] = useState(false);
   const query = search.trim().toLocaleLowerCase('vi');
-  const matches = banks?.filter(
-    (bank) =>
-      bank.code === value ||
-      `${bank.code} ${bank.bin} ${bank.short_name} ${bank.name}`
-        .toLocaleLowerCase('vi')
-        .includes(query),
-  );
+  const matches =
+    searchable && query
+      ? banks?.filter(
+          (bank) =>
+            bank.code === value ||
+            `${bank.code} ${bank.bin} ${bank.short_name} ${bank.name}`
+              .toLocaleLowerCase('vi')
+              .includes(query),
+        )
+      : banks;
   return (
     <div>
       {loading && <p role="status">Đang tải danh mục ngân hàng…</p>}
@@ -42,29 +47,37 @@ export function BankPicker({
       )}
       {banks && !manual ? (
         <>
-          <Input
-            label="Tìm ngân hàng"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            hint="Tìm theo tên, mã ngân hàng hoặc BIN."
-          />
-          <Select
+          {searchable && (
+            <Input
+              label="Tìm ngân hàng"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              hint="Tìm theo tên, mã ngân hàng hoặc BIN."
+            />
+          )}
+          <DropdownSelect
             label="Ngân hàng"
+            placeholder="Chọn ngân hàng"
+            options={[
+              ...(value && !banks.some((bank) => bank.code === value)
+                ? [{ value, label: `${value} (mã đang lưu)` }]
+                : []),
+              ...(matches ?? []).map((bank) => ({
+                value: bank.code,
+                label: `${bank.short_name} — ${bank.name}`,
+              })),
+            ]}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onValueChange={onChange}
             required
-          >
-            <option value="">Chọn ngân hàng</option>
-            {value && !banks.some((bank) => bank.code === value) && (
-              <option value={value}>{value} (mã đang lưu)</option>
-            )}
-            {matches?.map((bank) => (
-              <option key={bank.code} value={bank.code}>
-                {bank.short_name} — {bank.name}
-              </option>
-            ))}
-          </Select>
-          {matches?.length === 0 && <p role="status">Không tìm thấy ngân hàng phù hợp.</p>}
+          />
+          {matches?.length === 0 && (
+            <p role="status">
+              {query && searchable
+                ? 'Không tìm thấy ngân hàng phù hợp.'
+                : 'Danh mục ngân hàng đang trống.'}
+            </p>
+          )}
         </>
       ) : (
         <Input

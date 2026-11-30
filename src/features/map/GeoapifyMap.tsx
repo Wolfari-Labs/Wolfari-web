@@ -52,8 +52,10 @@ export function GeoapifyMap({
   embedded = false,
   autoFit = true,
   scrollWheelZoom = false,
+  zoomPosition,
   onViewport,
   initialView,
+  initialZoom = 12,
   onSelectedScreenPosition,
 }: {
   points: readonly MapPoint[];
@@ -68,10 +70,12 @@ export function GeoapifyMap({
   /** `false` (bbox explore) never refits to the point set; the user owns the frame. */
   autoFit?: boolean;
   scrollWheelZoom?: boolean;
+  zoomPosition?: L.ControlPosition;
   /** Fired on load and after every move/zoom with the visible bounds. */
   onViewport?: (change: MapViewportChange) => void;
   /** First centre (W14: the Trip's first place); later changes are ignored. */
   initialView?: MapCenter;
+  initialZoom?: number;
   onSelectedScreenPosition?: (position: { x: number; y: number } | null) => void;
 }) {
   const node = useRef<HTMLDivElement>(null);
@@ -85,7 +89,7 @@ export function GeoapifyMap({
   const stablePoints = useMemo(() => JSON.parse(pointsKey) as readonly MapPoint[], [pointsKey]);
   const routeKey = JSON.stringify(route ?? null);
   const stableRoute = useMemo(() => JSON.parse(routeKey) as MapRoute | null, [routeKey]);
-  const start = useRef({ view: initialView, scrollWheelZoom });
+  const start = useRef({ view: initialView, initialZoom, scrollWheelZoom, zoomPosition });
   const handlers = useRef({ onSelect, onCenter, onPin, onViewport });
   handlers.current = { onSelect, onCenter, onPin, onViewport };
   const pointsRef = useRef(stablePoints);
@@ -94,7 +98,7 @@ export function GeoapifyMap({
   const pannedId = useRef<string | null | undefined>(undefined);
   const [ready, setReady] = useState(false),
     [failed, setFailed] = useState(false),
-    [zoom, setZoom] = useState(12);
+    [zoom, setZoom] = useState(initialZoom);
   const draftLatitude = draftPin?.latitude;
   const draftLongitude = draftPin?.longitude;
   const key = (import.meta.env.VITE_GEOAPIFY_BROWSER_KEY as string | undefined)?.trim();
@@ -106,11 +110,12 @@ export function GeoapifyMap({
       .then((l) => {
         if (disposed || !node.current) return;
         library.current = l;
-        const { view, scrollWheelZoom } = start.current;
+        const { view, initialZoom, scrollWheelZoom, zoomPosition } = start.current;
         const m = l
           .map(node.current, { scrollWheelZoom })
-          .setView([view?.latitude ?? 16.0544, view?.longitude ?? 108.2022], 12);
+          .setView([view?.latitude ?? 16.0544, view?.longitude ?? 108.2022], initialZoom);
         map.current = m;
+        if (zoomPosition) m.zoomControl.setPosition(zoomPosition);
         l.tileLayer(
           `https://maps.geoapify.com/v1/tile/osm-carto/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(key)}`,
           {
@@ -203,9 +208,10 @@ export function GeoapifyMap({
         continue;
       }
       const p = item.point;
+      const statusClass = p.scheduled ? styles.scheduled : p.selected ? styles.saved : '';
       const icon = l.divIcon({
         html: p.selected ? String(p.number ?? '') : '',
-        className: `${styles.pin} ${p.scheduled ? styles.scheduled : ''} ${p.id === selectedId ? styles.selected : ''}`,
+        className: `${styles.pin} ${statusClass} ${p.id === selectedId ? styles.viewed : ''}`,
         iconSize: [32, 32],
         iconAnchor: [16, 16],
       });

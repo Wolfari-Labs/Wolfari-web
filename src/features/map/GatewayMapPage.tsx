@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { paths } from '../../app/route-paths';
+import { useParams } from 'react-router';
 import { useRuntimeServices } from '../../app/gateway-context';
 import { Button } from '../../shared/components/Button';
 import { CapabilityNote } from '../../shared/components/CapabilityNote';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { Input } from '../../shared/components/Input';
 import { Select } from '../../shared/components/Select';
 import { Drawer } from '../../shared/components/Drawer';
@@ -69,6 +69,16 @@ import styles from './TripMapPage.module.css';
 const zoomInNotice = 'Phóng to để xem địa điểm';
 const MIN_LIVE_SEARCH_LENGTH = 2;
 const LIVE_SEARCH_DELAY_MS = 350;
+const unresolvedWriteNotice =
+  'Chưa xác định kết quả. Bấm thử lại cùng thao tác để tránh gửi trùng.';
+// The backend permits one Geoapify request every 500 ms across Places and Geocoding.
+const GEOCODE_FALLBACK_DELAY_MS = 500;
+
+const providerSearchNotices = new Map([
+  ['PROVIDER_NOT_CONFIGURED', 'Nguồn địa điểm chưa khả dụng vì máy chủ chưa cấu hình Geoapify.'],
+  ['PROVIDER_AUTH_FAILED', 'Geoapify từ chối yêu cầu tìm kiếm. Hãy thử lại sau.'],
+  ['PROVIDER_RATE_LIMITED', 'Nguồn địa điểm đang giới hạn lượt tìm kiếm. Hãy thử lại sau.'],
+]);
 
 /** Explore (bbox) state shown under the group chips. */
 type ExploreStatus = 'idle' | 'zoom' | 'ready' | 'truncated' | 'error' | 'unsupported';
@@ -153,7 +163,6 @@ function MapWorkspace({
   const [day, setDay] = useState<string | null>(null);
   const [routeMode, setRouteMode] = useState<RouteMode>('DRIVING');
   const [savedImages, setSavedImages] = useState<Record<string, PlaceImage | null>>({});
-  const [added, setAdded] = useState<{ day: string; label: string } | null>(null);
   const journalKey = `wolfari:map-command:${actor}:${tripId}`;
   const [journal] = useState(() => {
     try {
@@ -287,11 +296,12 @@ function MapWorkspace({
     const result = resultOf(item);
     return result ? resultProvenance(result) : savedProvenance(item.location);
   };
-  const imageOf = (item: MapLocationPresentation) =>
-    resultOf(item)?.heroImage ??
-    placeImage(item.location.metadata.hero_image) ??
-    savedImages[item.location.id] ??
-    null;
+  const imageOf = (item: MapLocationPresentation) => {
+    const result = resultOf(item);
+    if (result) return result.heroImage ?? null;
+    if (Object.hasOwn(savedImages, item.location.id)) return savedImages[item.location.id] ?? null;
+    return placeImage(item.location.metadata.hero_image);
+  };
   const allItems = [
     ...all,
     ...candidates.map((p, index) => ({
@@ -363,22 +373,32 @@ function MapWorkspace({
     ? (resultOf(selectedItem)?.description ??
       (typeof savedDescription === 'string' ? savedDescription.trim() : null))
     : null;
-  const imageLocation = selectedItem?.location;
-  const imageKnown = !!selectedItem && !!imageOf(selectedItem);
-  const imageChecked = !!imageLocation && Object.hasOwn(savedImages, imageLocation.id);
+  const imageLocation = selectedItem?.selected ? selectedItem.location : null;
+  const imageLocationId = imageLocation?.id;
+  const imageLocationName = imageLocation?.name;
+  const imageProviderId =
+    imageLocation?.provider?.toUpperCase() === 'WOLFARI' ? imageLocation.providerPlaceId : null;
+  const imageCenter = imageLocation ? validCoordinates(imageLocation) : null;
+  const imageLatitude = imageCenter?.latitude;
+  const imageLongitude = imageCenter?.longitude;
+  const imageResolved =
+    !!selectedItem &&
+    (resultOf(selectedItem) !== null ||
+      Object.hasOwn(savedImages, selectedItem.location.id) ||
+      !!imageOf(selectedItem));
+  const photoVisible = detailOpen || (placeCardOpen && !draftPin);
   useEffect(() => {
     if (
       !repo ||
-      !detailOpen ||
-      !imageLocation ||
-      imageKnown ||
-      imageChecked ||
-      imageLocation.provider?.toUpperCase() !== 'WOLFARI' ||
-      !imageLocation.providerPlaceId
+      !photoVisible ||
+      !imageLocationId ||
+      !imageLocationName ||
+      imageResolved ||
+      !imageProviderId ||
+      imageLatitude === undefined ||
+      imageLongitude === undefined
     )
       return;
-    const point = validCoordinates(imageLocation);
-    if (!point) return;
     const controller = new AbortController();
     const current = AbortSignal.any([scopeSignal.current(), controller.signal]);
     // Saved locations retain the signed identity, while photos are refreshed from the catalogue.
@@ -387,8 +407,8 @@ function MapWorkspace({
         tripId,
         placeSearchParams({
           mode: 'query',
-          query: imageLocation.name,
-          center: point,
+          query: imageLocationName,
+          center: { latitude: imageLatitude, longitude: imageLongitude },
           group: null,
           geocode: false,
         }),
@@ -397,18 +417,29 @@ function MapWorkspace({
       .then((found) => {
         if (current.aborted) return;
         const matching = found.items.find(
-          (place) => place.provider === 'WOLFARI' && place.id === imageLocation.providerPlaceId,
+          (place) => place.provider === 'WOLFARI' && place.id === imageProviderId,
         );
+        if (!matching) return;
         setSavedImages((images) => ({
           ...images,
-          [imageLocation.id]: matching?.heroImage ?? null,
+          [imageLocationId]: matching.heroImage ?? null,
         }));
       })
       .catch(() => {
-        if (!current.aborted) setSavedImages((images) => ({ ...images, [imageLocation.id]: null }));
+        // Leave failed lookups uncached so returning to this place can retry the API.
       });
     return () => controller.abort();
-  }, [repo, detailOpen, imageLocation, imageKnown, imageChecked, tripId]);
+  }, [
+    repo,
+    photoVisible,
+    imageLocationId,
+    imageLocationName,
+    imageResolved,
+    imageProviderId,
+    imageLatitude,
+    imageLongitude,
+    tripId,
+  ]);
   /** The saved Plan location behind the selected row (search results have none). */
   const savedLocation = selectedItem?.selected
     ? (currentPlan?.selectedLocations.find((v) => v.id === selectedItem.location.id) ?? null)
@@ -481,7 +512,7 @@ function MapWorkspace({
   const closeSavedPin = () => {
     setManualOpen(false);
     discardDraftPin();
-    setNotice('Đã lưu pin thủ công.');
+    setNotice('');
   };
   const days = planDays(data.trip.startAt, data.trip.endAt, data.trip.timezone);
   const search = async (term: string) => {
@@ -500,8 +531,16 @@ function MapWorkspace({
       // Place mode serves the Wolfari catalogue first (geocode mode bypasses it); fall back to
       // Geoapify geocoding only when nothing matched, so address lookups keep working.
       let found = await repo.search(tripId, params(false), current);
-      if (term.length >= MIN_LIVE_SEARCH_LENGTH && !found.items.length && !current.aborted)
+      if (
+        term.length >= MIN_LIVE_SEARCH_LENGTH &&
+        !found.items.length &&
+        found.source.status !== 'ERROR' &&
+        !current.aborted
+      ) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, GEOCODE_FALLBACK_DELAY_MS));
+        if (current.aborted) return;
         found = await repo.search(tripId, params(true), current);
+      }
       if (current.aborted) return;
       const province = centerProvinceCode(found.items, center);
       if (province) setCenterProvince(province);
@@ -510,7 +549,9 @@ function MapWorkspace({
       setDataRelease(found.source.dataRelease ?? null);
       setNotice(
         found.source.status === 'ERROR'
-          ? 'Nguồn địa điểm chưa khả dụng. Kiểm tra cấu hình/quota hoặc thử lại.'
+          ? (found.source.warnings
+              .map((warning) => providerSearchNotices.get(warning))
+              .find(Boolean) ?? 'Nguồn địa điểm chưa khả dụng. Hãy thử lại hoặc đặt pin thủ công.')
           : found.items.length
             ? ''
             : 'Không có địa điểm phù hợp. Thử từ khóa khác hoặc đặt pin bằng biểu tượng ghim.',
@@ -551,16 +592,12 @@ function MapWorkspace({
     }
   };
   /** Returns the confirmed receipt, or null when nothing was confirmed. */
-  const execute = async (
-    intent: PlaceIntent,
-    success?: string,
-  ): Promise<Record<string, unknown> | null> => {
+  const execute = async (intent: PlaceIntent): Promise<Record<string, unknown> | null> => {
     if (!repo || writing.current || storageBlocked || !data.plan.permissions.canEdit) return null;
     const current = signal();
     writing.current = true;
     setBusy(true);
     setNotice('');
-    setAdded(null);
     try {
       try {
         window.sessionStorage.setItem(journalKey, JSON.stringify(intent));
@@ -592,14 +629,6 @@ function MapWorkspace({
       } else if (typeof result.location_id === 'string') {
         setSelected(result.location_id);
       }
-      setNotice(
-        success ??
-          (intent.path.includes('/activities')
-            ? 'Đã gắn địa điểm vào hoạt động.'
-            : intent.method === 'DELETE'
-              ? 'Đã bỏ địa điểm đã lưu.'
-              : 'Đã lưu địa điểm. Bạn có thể tiếp tục gắn vào hoạt động/ngày.'),
-      );
       setManualOpen(false);
       await snapshot.retry();
       return result;
@@ -616,7 +645,7 @@ function MapWorkspace({
       }
       setNotice(
         failure.uncertain
-          ? 'Chưa xác định kết quả. Bấm thử lại cùng thao tác; không tạo thao tác khác.'
+          ? unresolvedWriteNotice
           : failure.conflict
             ? 'Dữ liệu đã thay đổi hoặc địa điểm đang được sử dụng. Tải lại, bỏ liên kết trước khi xóa.'
             : 'Không lưu được. Kiểm tra quyền, dữ liệu và cấu hình provider.',
@@ -650,21 +679,17 @@ function MapWorkspace({
    */
   const addToDay = async (item: MapLocationPresentation, target: string) => {
     if (!canEdit || (!item.selected && !canAddLocation) || !days.includes(target)) return;
-    const label = `Ngày ${days.indexOf(target) + 1}`;
     const place = resultFor(item);
     let locationId = item.selected ? item.location.id : null;
     let version = data.plan.planVersion;
     if (!locationId) {
       if (!place) return;
-      const saved = await execute(
-        {
-          method: 'POST',
-          path: `/api/v1/trips/${tripId}/selected-locations`,
-          body: { selection_token: place.token, expected_plan_version: version },
-          key: crypto.randomUUID(),
-        },
-        `Đã lưu “${place.name}”. Đang thêm vào ${label}…`,
-      );
+      const saved = await execute({
+        method: 'POST',
+        path: `/api/v1/trips/${tripId}/selected-locations`,
+        body: { selection_token: place.token, expected_plan_version: version },
+        key: crypto.randomUUID(),
+      });
       if (!saved) return;
       const receipt = saved.version as { plan_version?: unknown } | undefined;
       const savedVersion = saved.plan_version ?? receipt?.plan_version;
@@ -674,7 +699,7 @@ function MapWorkspace({
         Number(savedVersion) < 1
       ) {
         setNotice(
-          `Đã lưu “${place.name}” nhưng chưa xác nhận được phiên bản lịch trình. Chọn địa điểm đã lưu rồi thêm vào ngày lần nữa.`,
+          `Chưa xác nhận được phiên bản lịch trình. Chọn “${place.name}” trong danh sách đã lưu rồi thêm vào ngày lần nữa.`,
         );
         return;
       }
@@ -694,25 +719,21 @@ function MapWorkspace({
       targetDay: target,
       targetIndex: ordered.filter((activity) => dayOf(activity) === target).length,
     });
-    const created = await execute(
-      {
-        method: 'POST',
-        path: `/api/v1/trips/${tripId}/activities`,
-        body: {
-          expected_plan_version: version,
-          title: item.location.name.slice(0, 255),
-          activity_type: place
-            ? placeActivityType(place)
-            : savedPlaceActivityType(resultOf(item), item.location.metadata),
-          selected_location_id: locationId,
-          scheduled_date: target,
-          position,
-        },
-        key: crypto.randomUUID(),
+    await execute({
+      method: 'POST',
+      path: `/api/v1/trips/${tripId}/activities`,
+      body: {
+        expected_plan_version: version,
+        title: item.location.name.slice(0, 255),
+        activity_type: place
+          ? placeActivityType(place)
+          : savedPlaceActivityType(resultOf(item), item.location.metadata),
+        selected_location_id: locationId,
+        scheduled_date: target,
+        position,
       },
-      `Đã thêm “${item.location.name}” vào ${label}.`,
-    );
-    if (created) setAdded({ day: target, label });
+      key: crypto.randomUUID(),
+    });
   };
   const addToDayMenu = (item: MapLocationPresentation | null) =>
     item && data.plan.permissions.canEdit && (item.selected || resultFor(item)) ? (
@@ -727,12 +748,13 @@ function MapWorkspace({
         }))}
       />
     ) : null;
+  const recoverableIntent = busy || storageBlocked ? null : pending;
   const localMessage = storageBlocked
     ? 'Không thể xác minh nhật ký thao tác. Đã khóa ghi để tránh gửi trùng.'
     : snapshot.refreshFailed
       ? 'Chưa tải được bản mới.'
-      : busy
-        ? 'Đang lưu địa điểm…'
+      : recoverableIntent
+        ? unresolvedWriteNotice
         : notice;
   return (
     <section
@@ -752,27 +774,20 @@ function MapWorkspace({
                 <section
                   className={styles.placePanel}
                   aria-label="Địa điểm đã lưu"
+                  aria-busy={busy || preparation.pending || undefined}
                   data-region="place-panel"
                 >
                   <header className={styles.panelHeader}>
                     <h2>Tìm kiếm &amp; chọn địa điểm</h2>
                   </header>
-                  {(localMessage || added || pending) && (
+                  {localMessage && (
                     <div className={styles.localNotice} role="status">
                       {localMessage}
-                      {added && !busy && (
-                        <Link to={`${paths.plan(tripId)}?day=${added.day}`}>
-                          Xem lịch trình {added.label}
-                        </Link>
-                      )}
                       {snapshot.refreshFailed && (
                         <Button onClick={() => void snapshot.retry()}>Tải lại</Button>
                       )}
-                      {pending && (
-                        <Button
-                          disabled={busy || storageBlocked}
-                          onClick={() => void execute(pending)}
-                        >
+                      {recoverableIntent && (
+                        <Button onClick={() => void execute(recoverableIntent)}>
                           Thử lại cùng thao tác
                         </Button>
                       )}
@@ -783,6 +798,7 @@ function MapWorkspace({
                     plan={data.plan}
                     refresh={snapshot.retry}
                     hideSuccess
+                    hidePending
                   />
                   <form
                     className={styles.searchBox}
@@ -1013,21 +1029,17 @@ function MapWorkspace({
                       <span id="map-panel-title" className={styles.visuallyHidden}>
                         Bản đồ hành trình
                       </span>
-                      <Select
+                      <DropdownSelect
                         label="Ngày"
                         labelHidden
+                        compact
                         value={day ?? 'ALL'}
-                        onChange={(event) =>
-                          setDay(event.target.value === 'ALL' ? null : event.target.value)
-                        }
-                      >
-                        <option value="ALL">Hiển thị lịch trình</option>
-                        {days.map((value, index) => (
-                          <option key={value} value={value}>
-                            Ngày {index + 1}
-                          </option>
-                        ))}
-                      </Select>
+                        onValueChange={(value) => setDay(value === 'ALL' ? null : value)}
+                        options={[
+                          { value: 'ALL', label: 'Hiển thị lịch trình' },
+                          ...days.map((value, index) => ({ value, label: `Ngày ${index + 1}` })),
+                        ]}
+                      />
                     </div>
                     {routeStops.length >= 2 && (
                       <div className={styles.routeModeSelector}>
@@ -1068,6 +1080,7 @@ function MapWorkspace({
                       <GeoapifyMap
                         embedded
                         scrollWheelZoom
+                        zoomPosition="topright"
                         points={points}
                         selectedId={effectiveSelectedId}
                         onSelectedScreenPosition={setSelectedMapPosition}

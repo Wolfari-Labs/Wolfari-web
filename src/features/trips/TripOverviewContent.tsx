@@ -95,6 +95,7 @@ export function TripOverview({
   plan,
   onRetry,
   fundContent,
+  mapContent,
   memberFeedback,
   fareContent,
   weatherContent,
@@ -103,6 +104,7 @@ export function TripOverview({
   plan: ReadResult<PlanViewModel> | { status: 'loading' };
   onRetry: () => void;
   fundContent?: ReactNode;
+  mapContent?: ReactNode;
   memberFeedback?: ReactNode;
   fareContent?: ReactNode;
   weatherContent?: (date: string) => ReactNode;
@@ -218,7 +220,10 @@ export function TripOverview({
               onRetry={onRetry}
             />
           </section>
-          <section className={`${styles.panel} ${styles.mapPanel}`} data-region="trip-overview-map">
+          <section
+            className={`${styles.panel} ${styles.mapPanel} ${mapContent ? '' : styles.illustratedMapPanel}`}
+            data-region="trip-overview-map"
+          >
             <header className={styles.panelHeading}>
               <h2>Bản đồ hành trình</h2>
               <Link
@@ -230,11 +235,15 @@ export function TripOverview({
               </Link>
             </header>
             <div className={styles.mapArtwork}>
-              <img
-                src={mapArt}
-                alt="Bản đồ minh họa, không thể hiện lộ trình thực tế của chuyến đi"
-              />
-              <span>Minh họa</span>
+              {mapContent ?? (
+                <>
+                  <img
+                    src={mapArt}
+                    alt="Bản đồ minh họa, không thể hiện lộ trình thực tế của chuyến đi"
+                  />
+                  <span>Minh họa</span>
+                </>
+              )}
             </div>
           </section>
           <aside className={styles.aside} aria-label="Theo dõi giá vé">

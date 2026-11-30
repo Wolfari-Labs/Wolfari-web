@@ -114,6 +114,7 @@ export function GatewayPackingEditor({
         mode={item ? 'edit' : 'add'}
         initial={draft?.initial ?? emptyPackingForm}
         catalog={createPackingSuggestionCatalog(props.plan.packingItems)}
+        trip={props.trip}
         members={(roster.data ?? []).map((m) => ({
           id: m.id,
           label:
@@ -141,7 +142,7 @@ export function GatewayPackingEditor({
             )}
             {!enabled && <Alert>Bạn không còn quyền chỉnh sửa danh sách.</Alert>}
             {error && <Alert>{error}</Alert>}
-            <PreparationStatus {...props} />
+            <PreparationStatus {...props} hideSuccess />
             <p>Sửa thông tin hoặc người chuẩn bị không tự thay đổi trạng thái hoàn thành.</p>
           </>
         }

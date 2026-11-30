@@ -6,6 +6,7 @@ import {
   closureId,
 } from '../finance-closure-fixture';
 import AxeBuilder from '@axe-core/playwright';
+const secondClosureId = '33333333-3333-4333-8333-333333333333';
 test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final confirmation', async ({
   page,
   gateway,
@@ -23,16 +24,18 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
     finance_version: 1,
     closed_at: null as string | null,
   };
-  let row: ReturnType<typeof closureFixture> | null = null;
+  const rows: ReturnType<typeof closureFixture>[] = [];
   let confirms = 0;
   await page.route('**/api/v1/**', async (route) => {
     const request = route.request(),
       path = new URL(request.url()).pathname;
+    const closurePath = /^\/api\/v1\/closures\/([^/]+)(?:\/([^/]+))?$/.exec(path);
+    const saved = rows.find((row) => row.id === closurePath?.[1]);
     const respond = (data: unknown, status = 200) =>
       route.fulfill({ status, json: { data, meta: { correlation_id: 'mock-only' } } });
     if (path === `/api/v1/trips/${tripId}/fund`) return respond(fund);
     if (path.endsWith('/destinations')) return respond([]);
-    if (request.method() === 'GET' && path === `/api/v1/closures/${closureId}`) return respond(row);
+    if (request.method() === 'GET' && saved && !closurePath?.[2]) return respond(saved);
     if (request.method() === 'GET' && path === `/api/v1/funds/${fundId}/closure-readiness`)
       return respond({
         ready: fund.status === 'OPEN',
@@ -42,25 +45,27 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
         bank_transfers_needing_review: 0,
       });
     if (request.method() === 'GET' && path.startsWith(`/api/v1/funds/${fundId}/`))
-      return respond({ items: path.endsWith('/closures') && row ? [row] : [], next_cursor: null });
+      return respond({ items: path.endsWith('/closures') ? rows : [], next_cursor: null });
     if (request.method() === 'POST' && path.endsWith('/closures')) {
       expect(request.postDataJSON()).toEqual({ expected_finance_version: fund.finance_version });
-      row = closureFixture(gateway.profile.id);
+      const row = closureFixture(gateway.profile.id);
+      if (rows.length) row.id = secondClosureId;
       fund.finance_version++;
       fund.status = 'CLOSING';
       row.finance_version = fund.finance_version;
       row.snapshot_finance_version = fund.finance_version;
       row.snapshot.fund.finance_version = fund.finance_version;
+      rows.push(row);
       return respond(row, 201);
     }
-    if (request.method() === 'POST' && path.startsWith(`/api/v1/closures/${closureId}/`)) {
+    if (request.method() === 'POST' && saved && closurePath?.[2]) {
       if (path.endsWith('/remind')) {
         expect(request.postDataJSON()).toEqual({});
         return respond(
           {
             accepted: true,
             operation_id: request.headers()['idempotency-key'],
-            closure_id: closureId,
+            closure_id: saved.id,
           },
           202,
         );
@@ -68,23 +73,23 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
       const now = '2026-11-12T01:00:00Z';
       if (path.endsWith('/cancel')) {
         expect(request.postDataJSON()).toEqual({ reason: 'Kiểm tra lại' });
-        Object.assign(row!, {
+        Object.assign(saved, {
           status: 'CANCELLED',
           cancelled_at: now,
           cancelled_reason: 'Kiểm tra lại',
         });
         fund.status = 'OPEN';
       } else {
-        expect(request.postDataJSON()).toEqual({ snapshot_hash: row!.snapshot_hash });
+        expect(request.postDataJSON()).toEqual({ snapshot_hash: saved.snapshot_hash });
         confirms++;
-        row!.confirmations[0]!.confirmed_at = now;
-        row!.status = 'COMPLETED';
-        row!.closed_at = now;
+        saved.confirmations[0]!.confirmed_at = now;
+        saved.status = 'COMPLETED';
+        saved.closed_at = now;
         fund.status = 'CLOSED';
         fund.closed_at = now;
       }
-      row!.finance_version = ++fund.finance_version;
-      return respond(row);
+      saved.finance_version = ++fund.finance_version;
+      return respond(saved);
     }
     return route.fallback();
   });
@@ -101,7 +106,7 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
     ).toHaveCount(0);
   };
   await run('Bắt đầu chốt quỹ');
-  await page.getByRole('button', { name: /Xem snapshot/ }).click();
+  await page.getByRole('button', { name: `Xem snapshot · ${closureId.slice(0, 8)}` }).click();
   await expect(page.getByRole('button', { name: 'Xác nhận snapshot', exact: true })).toBeDisabled();
   await run('Yêu cầu nhắc xác nhận');
   await expect(
@@ -109,7 +114,10 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
   ).toBeVisible();
   await run('Hủy đợt chốt', 'Kiểm tra lại');
   await run('Bắt đầu chốt quỹ');
-  await page.getByRole('button', { name: /Xem snapshot/ }).click();
+  await page.getByRole('button', { name: `Xem snapshot · ${secondClosureId.slice(0, 8)}` }).click();
+  await expect(
+    page.getByRole('button', { name: `Ẩn snapshot · ${secondClosureId.slice(0, 8)}` }),
+  ).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('checkbox').check();
   await run('Xác nhận snapshot');
   await expect(
@@ -121,4 +129,10 @@ test('HTTP mock: closure snapshot detail, reminder accepted, cancel and final co
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
   ).toEqual([]);
+  await page.getByRole('button', { name: 'Đóng cài đặt quỹ' }).click();
+  await expect(page.getByText(/Quỹ đã đóng · Người giữ quỹ/)).toBeVisible();
+  await expect(
+    page.getByText('Quỹ đã ngừng nhận thay đổi. Bạn vẫn có thể xem lịch sử.'),
+  ).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
 });

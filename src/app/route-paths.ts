@@ -11,6 +11,7 @@ export const paths = {
   login: '/login',
   register: '/register',
   invitations: '/invitations',
+  invitationCode: '/invitations?mode=code',
   forgotPassword: '/forgot-password',
   verifyEmail: '/verify-email',
   resetPassword: '/reset-password',

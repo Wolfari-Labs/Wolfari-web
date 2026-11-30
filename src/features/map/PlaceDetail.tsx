@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { paths } from '../../app/route-paths';
+import { activityPlanDay } from '../plan/model/plan-presentation';
 import destinationPhoto from '../../shared/assets/figma/16cac.png';
 import heartIcon from '../../shared/assets/figma/a50ed.svg';
 import clockIcon from '../../shared/assets/figma/1666f.svg';
@@ -47,6 +48,10 @@ export function PlaceDetail({
   if (!item) return null;
   const activity = item.activities[0];
   const duration = activityDurationLabel(activity);
+  const scheduledDay = runtime
+    ? item.activities.map((row) => activityPlanDay(row, timezone)).find((day) => day !== 'POOL')
+    : undefined;
+  const planPath = paths.plan(tripId);
 
   return (
     <aside className={styles.placeDetail} aria-label="Chi tiết địa điểm" hidden={!open}>
@@ -161,7 +166,9 @@ export function PlaceDetail({
         <p>{activityScheduleLabel(activity, timezone)}</p>
         {validCoordinates(item.location) ? null : <small>Chưa có tọa độ hợp lệ</small>}
         {actions}
-        <Link to={paths.plan(tripId)}>Xem trong lịch trình</Link>
+        <Link to={scheduledDay ? `${planPath}?day=${encodeURIComponent(scheduledDay)}` : planPath}>
+          Xem trong lịch trình
+        </Link>
       </section>
     </aside>
   );

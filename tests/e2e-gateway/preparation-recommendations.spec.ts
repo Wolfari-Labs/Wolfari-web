@@ -7,10 +7,9 @@ const itemId = 'a'.repeat(24);
 const activityId = '33333333-3333-4333-8333-333333333333';
 
 for (const module of ['packing', 'dress-code'] as const) {
-  test(`HTTP mock: ${module} previews server suggestions and applies only selected items`, async ({
-    page,
-    gateway,
-  }, testInfo) => {
+  const scenario =
+    module === 'packing' ? 'hides recommendations' : 'applies only selected suggestions';
+  test(`HTTP mock: ${module} ${scenario}`, async ({ page, gateway }, testInfo) => {
     const packing = module === 'packing';
     await page.setViewportSize(
       packing ? { width: 1440, height: 900 } : { width: 402, height: 874 },
@@ -77,14 +76,6 @@ for (const module of ['packing', 'dress-code'] as const) {
         body: route.request().postDataJSON(),
         key: route.request().headers()['idempotency-key'],
       });
-      if (packing && writes.length === 1)
-        return route.fulfill({
-          status: 503,
-          json: {
-            error: { code: 'SERVICE_UNAVAILABLE', message: 'Try again', retryable: true },
-            meta: {},
-          },
-        });
       trip.plan_version = 2;
       trip.export_revision = 2;
       return route.fulfill({
@@ -112,39 +103,29 @@ for (const module of ['packing', 'dress-code'] as const) {
     });
     await login(page);
     await page.goto(`/trips/${tripId}/${module}`);
-    await page
-      .getByRole('button', { name: packing ? 'Gợi ý hành lý' : 'Gợi ý trang phục', exact: true })
-      .click();
-    const drawer = page.getByRole('dialog', {
-      name: packing ? 'Gợi ý hành lý' : 'Gợi ý trang phục',
-      exact: true,
-    });
+    if (packing) {
+      await expect(page.getByRole('heading', { name: 'Hành lý', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Gợi ý hành lý', exact: true })).toHaveCount(0);
+      expect(previews).toBe(0);
+      expect(writes).toHaveLength(0);
+      return;
+    }
+    await page.getByRole('button', { name: 'Gợi ý trang phục', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: 'Gợi ý trang phục', exact: true });
     expect(previews).toBe(0);
     await drawer.getByRole('button', { name: 'Tạo gợi ý', exact: true }).click();
     const choice = drawer.getByRole('checkbox', {
-      name: packing ? 'Áo mưa' : 'Trang phục đi bộ',
+      name: 'Trang phục đi bộ',
       exact: true,
     });
     await expect(choice).toBeVisible();
     expect(writes).toHaveLength(0);
     await choice.check();
     await drawer.getByRole('button', { name: 'Áp dụng mục đã chọn', exact: true }).click();
-    if (packing) {
-      await expect(drawer.getByText(/Chưa rõ kết quả lưu/)).toBeVisible();
-      const dateScope = drawer.getByRole('combobox', { name: 'Phạm vi ngày' });
-      await expect(dateScope).toBeDisabled();
-      await expect(dateScope).toHaveCSS('opacity', '1');
-      await drawer.getByRole('button', { name: 'Đối soát dữ liệu', exact: true }).click();
-      await drawer.getByRole('button', { name: 'Kiểm tra lại lệnh cũ', exact: true }).click();
-      expect(writes).toHaveLength(2);
-      expect(writes[1]).toEqual(writes[0]);
-    } else {
-      await expect(drawer.getByText(/Đã thêm 1 mục/)).toBeVisible();
-      expect(writes).toHaveLength(1);
-    }
+    await expect(drawer.getByText(/Đã thêm 1 mục/)).toBeVisible();
+    expect(writes).toHaveLength(1);
     expect(writes[0]!.body).toEqual({ item_ids: [itemId], expected_plan_version: 1 });
     expect(writes[0]!.key).toBeTruthy();
-    await expect(drawer.getByText(/Đã thêm 1 mục/)).toBeVisible();
     await expect(
       drawer.getByRole('button', { name: 'Áp dụng mục đã chọn', exact: true }),
     ).toHaveCount(0);

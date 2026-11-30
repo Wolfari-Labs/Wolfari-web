@@ -85,6 +85,10 @@ function Workspace({
       void qc.invalidateQueries({ queryKey });
   }, [qc, actorId, tripId]);
   const operation = useCommandSession(session, refresh);
+  const reloadMembers = async () => {
+    if (unresolved(session.getSnapshot())) await session.check();
+    refresh();
+  };
   const tripQuery = useQuery({
     queryKey: ['trip', 'detail', tripId, 'success'],
     queryFn: ({ signal }) => repo.getTrip({ tripId, signal, scenario: 'success' }),
@@ -233,7 +237,6 @@ function Workspace({
           policyIntent.current = null;
           setPolicyUnknown(false);
           setDraft(null);
-          setFeedback('Đã lưu quyền sửa lịch trình.');
           refresh();
         } else {
           setPolicyUnknown(true);
@@ -264,7 +267,7 @@ function Workspace({
   };
   return (
     <div ref={workspaceRef} tabIndex={-1} className={styles.workspaceRoot}>
-      <OperationStatus session={session} />
+      <OperationStatus session={session} hideSuccess showCheckResult={false} />
       {!readable ? (
         tripQuery.isPending ? (
           <ContentState state="loading" />
@@ -277,9 +280,13 @@ function Workspace({
                   ? tripQuery.data.error
                   : { code: 'PERMISSION_DENIED', correlationId: null, retryable: false }
               }
-              onRetry={() => void tripQuery.refetch()}
+              onRetry={() => void reloadMembers()}
             />
-            <p>Thao tác đã gửi vẫn có thể kiểm tra kết quả ở phía trên sau khi rời chuyến đi.</p>
+            {unresolved(operation) && (
+              <Button variant="outline" onClick={() => void reloadMembers()}>
+                Tải lại quyền và thành viên
+              </Button>
+            )}
             <Link to={paths.trips}>Về danh sách chuyến đi</Link>
           </>
         )
@@ -322,7 +329,7 @@ function Workspace({
               variant="plain"
               className={styles.refresh}
               icon={<Icon name="refresh" size={16} />}
-              onClick={refresh}
+              onClick={() => void reloadMembers()}
             >
               Tải lại quyền và thành viên
             </Button>
@@ -371,7 +378,7 @@ function Workspace({
                       </Alert>
                     )}
                     {feedback && (
-                      <Alert live tone={policyError || policyUnknown ? 'warning' : 'success'}>
+                      <Alert live tone="warning">
                         {feedback}
                       </Alert>
                     )}

@@ -15,6 +15,7 @@ import { paths } from '../../app/route-paths';
 import { toDomainError } from '../../shared/lib/runtime-validation';
 import { OverviewFundSummary } from './components/OverviewFundSummary';
 import { OverviewFareSummary } from './components/OverviewFareSummary';
+import { OverviewJourneyMap } from './components/OverviewJourneyMap';
 import { TripWeatherSummary } from '../weather/TripWeather';
 import styles from './TripDashboard.module.css';
 
@@ -138,6 +139,7 @@ export function GatewayOverview() {
           plan={plan}
           onRetry={() => void planQuery.refetch()}
           fundContent={fundContent}
+          mapContent={<OverviewJourneyMap key={tripId} trip={displayTrip} plan={plan} />}
           memberFeedback={memberFeedback}
           weatherContent={(date) => (
             <TripWeatherSummary

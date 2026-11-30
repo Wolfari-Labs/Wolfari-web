@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { PlacePhoto } from '../src/features/map/PlacePhoto';
 
 describe('place photo', () => {
-  it('shows a local illustrative photo when a place has no photo', () => {
-    render(<PlacePhoto image={null} name="Hội An" />);
-    const fallback = screen.getByRole('img', { name: 'Ảnh minh họa cho Hội An' });
+  it('shows a placeholder without requesting a photo when the API has no photo', () => {
+    const { container } = render(<PlacePhoto image={null} name="Hội An" />);
 
-    expect(fallback).toHaveAttribute('src', expect.stringContaining('16cac'));
+    expect(screen.getByRole('img', { name: 'Chưa có ảnh Hội An' })).toBeInTheDocument();
+    expect(container.querySelector('img')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 
-  it('shows the licensed photo and uses the local illustration if downloading it fails', () => {
+  it('shows the licensed API photo and its credit until loading fails', () => {
     const image = {
       url: '/api/v1/travel/poi-images/test/1280.webp',
       thumbnailUrl: '/api/v1/travel/poi-images/test/640.webp',
@@ -33,7 +33,8 @@ describe('place photo', () => {
     );
 
     fireEvent.error(photo);
-    expect(screen.getByRole('img', { name: 'Ảnh minh họa cho Hội An' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Chưa có ảnh Hội An' })).toBeInTheDocument();
+    expect(photo).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });

@@ -32,7 +32,9 @@ test('HTTP mock: repeated pointer sorting works with pool closed, resets suffix,
   await login(page);
   await page.goto(`/trips/${tripId}/plan`);
   const [a, b, c, d] = originalIds as [string, string, string, string];
+  const end = list(page).locator('[data-gateway-drop-end]');
   await expect(list(page, 'POOL')).toHaveCount(0);
+  await expect(end).toBeEmpty();
   await pointerDrop(page, handle(page, a), row(page, c), 'after');
   await expectDayOrder(page, mock, [b, c, a, d]);
   activitiesForDay(mock, firstDay).slice(0, 2).forEach(expectOriginalTimes);
@@ -42,7 +44,7 @@ test('HTTP mock: repeated pointer sorting works with pool closed, resets suffix,
   await pointerDrop(page, handle(page, a), row(page, b), 'before');
   await expectDayOrder(page, mock, [a, b, c, d]);
   expectClearedTimes(activitiesForDay(mock, firstDay));
-  await pointerDrop(page, handle(page, a), list(page).locator('[data-gateway-drop-end]'));
+  await pointerDrop(page, handle(page, a), end);
   await expectDayOrder(page, mock, [b, c, d, a]);
   await expect(handle(page, a)).toBeFocused();
   expect(mock.writes.filter((write) => write.method === 'PUT')).toHaveLength(3);
@@ -176,6 +178,168 @@ test('HTTP mock: drop into empty day preserves all other dates and does not open
   await expect(handle(page, poolId)).toBeFocused();
 });
 
+test('HTTP mock: moving activities between days keeps the all-days view selected', async ({
+  page,
+  gateway,
+}) => {
+  const mock = await seedPlan(page, gateway);
+  await login(page);
+  await page.goto(`/trips/${tripId}/plan`);
+  const allDays = page
+    .getByRole('group', { name: 'Ngày trong lịch trình' })
+    .getByRole('button', { name: 'Tất cả', exact: true });
+  await allDays.click();
+  const moved = originalIds[3]!;
+  await pointerDrop(
+    page,
+    handle(page, moved),
+    list(page, secondDay).locator('[data-gateway-drop-end]'),
+  );
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expectDayOrder(page, mock, [moved], secondDay);
+  await expectDayOrder(page, mock, originalIds.slice(0, 3));
+  await expect(handle(page, moved)).toBeFocused();
+
+  await pointerDrop(
+    page,
+    handle(page, moved),
+    list(page, firstDay).locator('[data-gateway-drop-end]'),
+  );
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expectDayOrder(page, mock, originalIds);
+  await expectDayOrder(page, mock, [], secondDay);
+});
+
+test('HTTP mock: dropping a pool activity into an empty day keeps the all-days view selected', async ({
+  page,
+  gateway,
+}) => {
+  const mock = await seedPlan(page, gateway);
+  await login(page);
+  await page.goto(`/trips/${tripId}/plan`);
+  const allDays = page
+    .getByRole('group', { name: 'Ngày trong lịch trình' })
+    .getByRole('button', { name: 'Tất cả', exact: true });
+  await allDays.click();
+  await openPool(page);
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-gateway-list="POOL"]')).toHaveCount(1);
+
+  await pointerDrop(
+    page,
+    handle(page, poolId),
+    list(page, secondDay).locator('[data-gateway-drop-end]'),
+  );
+  await expectDayOrder(page, mock, [poolId], secondDay);
+  await expectDayOrder(page, mock, originalIds);
+  expectClearedTimes(activitiesForDay(mock, secondDay), secondDay);
+  activitiesForDay(mock, firstDay).forEach(expectOriginalTimes);
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expect(handle(page, poolId)).toBeFocused();
+  expect(mock.writes.some((write) => write.method === 'POST')).toBe(false);
+});
+
+test('HTTP mock: keyboard scheduling creates one activity from a selected location in the all-days view', async ({
+  page,
+  gateway,
+}) => {
+  const mock = await seedPlan(page, gateway);
+  await login(page);
+  await page.goto(`/trips/${tripId}/plan`);
+  const allDays = page
+    .getByRole('group', { name: 'Ngày trong lịch trình' })
+    .getByRole('button', { name: 'Tất cả', exact: true });
+  await allDays.click();
+  await openPool(page);
+
+  await handle(page, locationId, 'location').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(list(page, secondDay)).toHaveAttribute('data-insertion-slot', '0');
+  expect(mock.writes).toEqual([]);
+  await page.keyboard.press('Enter');
+
+  await expect
+    .poll(() => mock.activities.filter((activity) => activity.selected_location_id === locationId))
+    .toHaveLength(1);
+  const created = mock.activities.find((activity) => activity.selected_location_id === locationId)!;
+  await expectDayOrder(page, mock, [created.id], secondDay);
+  const createWrites = mock.writes.filter((write) => write.method === 'POST');
+  expect(createWrites).toHaveLength(1);
+  expect(createWrites[0]!.body).toMatchObject({
+    selected_location_id: locationId,
+    scheduled_date: secondDay,
+  });
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expect(handle(page, created.id)).toBeFocused();
+});
+
+test('HTTP mock: compact touch scheduling reaches another day without leaving the all-days view', async ({
+  page,
+  gateway,
+}) => {
+  await page.setViewportSize({ width: 402, height: 874 });
+  const mock = await seedPlan(page, gateway);
+  await login(page);
+  await page.goto(`/trips/${tripId}/plan`);
+  await page
+    .getByRole('group', { name: 'Ngày trong lịch trình' })
+    .getByRole('button', { name: 'Tất cả', exact: true })
+    .click();
+  await openPool(page);
+
+  const planner = page.getByRole('dialog', { name: 'Sắp xếp lịch trình', exact: true });
+  const dayControls = planner.getByRole('group', { name: 'Ngày trong lịch trình' });
+  const allDays = dayControls.getByRole('button', { name: 'Tất cả', exact: true });
+  const destination = dayControls.locator(`[data-plan-day="${secondDay}"]`);
+  const source = handle(page, poolId);
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+
+  const start = await pointAt(source);
+  await expect(destination).toBeInViewport();
+  const end = await destination.evaluate((button) => {
+    const bounds = button.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2;
+    const y = bounds.top + bounds.height / 2;
+    return button.contains(document.elementFromPoint(x, y)) ? { x, y } : null;
+  });
+  expect(end, 'The day button must be reachable after scrolling to the pool item').not.toBeNull();
+
+  const cdp = await page.context().newCDPSession(page);
+  const touchPoint = (x: number, y: number) => ({ x, y, id: 1, radiusX: 5, radiusY: 5, force: 1 });
+  try {
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [touchPoint(start.x, start.y)],
+    });
+    for (let step = 1; step <= 16; step++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [
+          touchPoint(
+            start.x + ((end!.x - start.x) * step) / 16,
+            start.y + ((end!.y - start.y) * step) / 16,
+          ),
+        ],
+      });
+    }
+    await expect(destination).toHaveAttribute('data-drop-target', 'true');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await cdp
+      .send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
+      .catch(() => {});
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await cdp.detach();
+  }
+
+  await expectDayOrder(page, mock, [poolId], secondDay);
+  await expect(allDays).toHaveAttribute('aria-pressed', 'true');
+  await expect(handle(page, poolId)).toBeFocused();
+});
+
 test('HTTP mock: self-drop, Escape and outside drop preserve all timestamps and issue no writes', async ({
   page,
   gateway,
@@ -227,7 +391,7 @@ test('HTTP mock: a mid-arrangement conflict stops later commands, reports partia
   expect(mock.writes.some((write) => write.method === 'PUT')).toBe(false);
   await expect(page.getByRole('button', { name: 'Thêm hoạt động', exact: true })).toBeDisabled();
   await expect(page.getByRole('dialog', { name: 'Chỉnh sửa hoạt động' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Tải lại để đối chiếu', exact: true }).click();
+  await page.getByRole('button', { name: 'Tải lại lịch trình', exact: true }).click();
   expect(mock.writes).toHaveLength(2);
   await expectDayOrder(page, mock, originalIds);
 });
@@ -252,7 +416,7 @@ test('HTTP mock: an uncertain committed step retries exact idempotency payload a
   await page.reload();
   const retry = page.getByRole('button', { name: 'Thử lại đúng yêu cầu cũ', exact: true });
   await expect(retry).toBeDisabled();
-  await page.getByRole('button', { name: 'Tải lại để đối chiếu', exact: true }).click();
+  await page.getByRole('button', { name: 'Tải lại lịch trình', exact: true }).click();
   await retry.click();
   await expect.poll(() => mock.writes.length).toBeGreaterThanOrEqual(2);
   expect(mock.writes[1]).toEqual(originalWrite);
