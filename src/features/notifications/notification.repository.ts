@@ -17,6 +17,8 @@ export interface NotificationItem {
   createdAt: string;
   readAt: string | null;
 }
+export const isHandoverNotification = (item: NotificationItem) =>
+  item.type === 'HOLDER_HANDOVER_REQUESTED' && !!item.tripId && !!item.sourceId;
 export interface Preferences {
   push_enabled: boolean;
   email_enabled: boolean;

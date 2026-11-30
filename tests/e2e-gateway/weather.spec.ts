@@ -2,7 +2,7 @@ import { test, expect, login } from './gateway-fixture';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
 
-test('Gateway weather uses saved coordinates and shows forecast/source in overview and days', async ({
+test('Gateway weather uses saved coordinates and displays the forecast in the overview', async ({
   page,
   gateway,
 }, testInfo) => {
@@ -94,12 +94,15 @@ test('Gateway weather uses saved coordinates and shows forecast/source in overvi
     );
     await page.screenshot({ path: testInfo.outputPath(`weather-overview-${viewport.width}.png`) });
   }
+  const overviewRequests = requests.length;
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(`/trips/${tripId}/plan`);
   const days = page.getByRole('group', { name: 'Ngày trong lịch trình' });
-  await expect(days.getByText('31°', { exact: true })).toHaveCount(3);
-  await expect(page.getByText('Dữ liệu thời tiết mô phỏng', { exact: true })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Weather data by Open-Meteo.com' })).toBeVisible();
-  expect(new Set(requests)).toEqual(new Set(['2026-11-01', '2026-11-02', '2026-11-03']));
+  await expect(days.getByRole('button', { name: 'Ngày 1 · 01/11', exact: true })).toBeVisible();
+  await expect(days.getByText('31°', { exact: true })).toHaveCount(0);
+  await expect(days.locator('img')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Weather data by Open-Meteo.com' })).toHaveCount(0);
+  expect(requests).toHaveLength(overviewRequests);
+  expect(new Set(requests)).toEqual(new Set(['2026-11-01']));
   await page.screenshot({ path: testInfo.outputPath('weather-plan-days.png') });
 });

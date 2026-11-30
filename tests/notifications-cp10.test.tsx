@@ -1,12 +1,16 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { useRuntimeServices } from '../src/app/gateway-context';
 import { ApiError } from '../src/infrastructure/http/api-error';
+import { NotificationCenterPage } from '../src/features/notifications/NotificationCenter';
 import NotificationInbox from '../src/features/notifications/NotificationInbox';
 import { NotificationPreferences } from '../src/features/notifications/NotificationPreferences';
+import { TripRepositoryProvider } from '../src/features/trips/repositories/repository-context';
+import { fixtureTripCatalog } from '../src/infrastructure/fixtures/trip-catalog';
+import { createFixtureTripRepository } from '../src/infrastructure/fixtures/trip.fixture-repository';
 
 vi.mock('../src/app/gateway-context', () => ({ useRuntimeServices: vi.fn() }));
 
@@ -30,6 +34,109 @@ function mount(element: React.ReactNode, notifications: object) {
 }
 
 describe('CP10 notification outcome and recovery', () => {
+  it('names and opens readable trips across notification types while preserving pending invitations', async () => {
+    const trip = fixtureTripCatalog[0]!;
+    const { id: tripId, name } = trip;
+    const viewerId = 'viewer-a';
+    const unavailableTripId = '77777777-3333-4333-8333-333333333333';
+    const incoming = {
+      type: 'TRIP_INVITATION',
+      title: 'Lời mời chuyến đi',
+      body: 'Bạn có lời mời tham gia chuyến đi.',
+      sourceId: null,
+      createdAt: '2026-10-29T10:00:00Z',
+      readAt: null,
+    };
+    const accepted = {
+      ...incoming,
+      type: 'INVITATION_ACCEPTED',
+      title: 'Thành viên mới',
+      body: 'Một người vừa nhận lời mời và tham gia chuyến đi.',
+      tripId,
+    };
+    const tripNotices = [
+      { id: 'due-soon', type: 'CONTRIBUTION_DUE_SOON', title: 'Sắp đến hạn góp quỹ' },
+      { id: 'contribution', type: 'CONTRIBUTION_REQUESTED', title: 'Yêu cầu đóng góp' },
+      { id: 'incoming-visible', type: 'TRIP_INVITATION', title: 'Lời mời cho chuyến đã tham gia' },
+    ];
+    const maskedTitle = 'Thông báo không còn khả dụng';
+    const tripRepository = createFixtureTripRepository({
+      viewerId,
+      records: [{ ...trip, currentMembership: { ...trip.currentMembership, userId: viewerId } }],
+    });
+    const getTrip = vi.spyOn(tripRepository, 'getTrip');
+    mount(
+      <TripRepositoryProvider repository={tripRepository}>
+        <Routes>
+          <Route element={<Outlet context={{ viewer: { id: viewerId } }} />}>
+            <Route index element={<NotificationCenterPage />} />
+          </Route>
+        </Routes>
+      </TripRepositoryProvider>,
+      {
+        list: vi.fn().mockResolvedValue({
+          items: [
+            { ...incoming, id: 'incoming-redacted', tripId: null },
+            ...tripNotices.map((notice) => ({ ...incoming, ...notice, tripId })),
+            {
+              ...incoming,
+              id: 'joined',
+              type: 'MEMBER_JOINED',
+              title: 'Đã tham gia chuyến đi',
+              tripId,
+            },
+            { ...accepted, id: 'accepted' },
+            { ...accepted, id: 'accepted-again' },
+            { ...accepted, id: 'accepted-unavailable', tripId: unavailableTripId },
+            {
+              ...accepted,
+              id: 'accepted-redacted',
+              title: maskedTitle,
+              body: 'Nội dung này không còn khả dụng theo quyền hiện tại.',
+              tripId: null,
+            },
+          ],
+          nextCursor: null,
+        }),
+      },
+    );
+
+    const descriptions = await screen.findAllByText(
+      `Một thành viên đã tham gia chuyến đi “${name}”.`,
+    );
+    expect(descriptions).toHaveLength(2);
+    for (const description of descriptions) {
+      expect(
+        within(description.closest('li')!).getByRole('link', { name: 'Xem chuyến đi' }),
+      ).toHaveAttribute('href', `/trips/${tripId}`);
+    }
+    for (const notice of tripNotices) {
+      const row = within(screen.getByText(notice.title).closest('li')!);
+      expect(row.getByText(`Chuyến đi · ${name}`)).toBeVisible();
+      expect(row.getByRole('link', { name: 'Xem chuyến đi' })).toHaveAttribute(
+        'href',
+        `/trips/${tripId}`,
+      );
+    }
+    const joined = within(screen.getByText('Đã tham gia chuyến đi').closest('li')!);
+    expect(joined.getByText(`Bạn đã tham gia chuyến đi “${name}”.`)).toBeVisible();
+    expect(joined.getByRole('link', { name: 'Xem chuyến đi' })).toHaveAttribute(
+      'href',
+      `/trips/${tripId}`,
+    );
+    expect(screen.getByText(accepted.body)).toBeVisible();
+    expect(within(screen.getByText(maskedTitle).closest('li')!).queryByRole('link')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Xem lời mời' })).toHaveAttribute(
+      'href',
+      '/invitations',
+    );
+    expect(getTrip).toHaveBeenCalledTimes(2);
+    expect(getTrip.mock.calls.map(([request]) => request.tripId)).toEqual([
+      tripId,
+      unavailableTripId,
+    ]);
+  });
+
   it('keeps a preferences draft editable after a definite rejection', async () => {
     const user = userEvent.setup();
     const save = vi

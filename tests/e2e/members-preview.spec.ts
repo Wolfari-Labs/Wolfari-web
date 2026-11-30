@@ -69,7 +69,7 @@ for (const size of [
       await expect
         .poll(() => list.evaluate((node) => node.clientHeight))
         .toBeGreaterThanOrEqual(68);
-      await expect(list.locator(':scope > li').first()).toBeInViewport({ ratio: 1 });
+      await expect(list.locator('[data-member-id]').first()).toBeInViewport({ ratio: 1 });
     }
     const lastMember = region
       .getByRole('list', { name: 'Danh sách thành viên', exact: true })

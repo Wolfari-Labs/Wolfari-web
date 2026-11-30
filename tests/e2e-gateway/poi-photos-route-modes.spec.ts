@@ -59,9 +59,33 @@ test('HTTP mock: licensed place photos and walking/cycling day routes keep credi
   await page.route('**/api/v1/travel/poi-images/**', (route) =>
     route.fulfill({ contentType: 'image/png', body: pixel }),
   );
+  let photoLookupAvailable = false;
+  const latestPlaceSearch = {
+    provider: 'WOLFARI',
+    status: 'SUCCESS',
+    stale: false,
+    fetched_at: null,
+    warnings: [],
+  };
   await page.route('**/places/search?*', (route) => {
     const params = new URL(route.request().url()).searchParams;
+    if (params.get('q') === 'Bãi biển') {
+      return route.fulfill({ json: { data: [], meta: latestPlaceSearch } });
+    }
     if (params.get('q') !== 'Hội An') return route.fallback();
+    if (!photoLookupAvailable) {
+      return route.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Place search unavailable',
+            retryable: true,
+          },
+          meta: {},
+        },
+      });
+    }
     return route.fulfill({
       json: {
         data: [
@@ -76,13 +100,7 @@ test('HTTP mock: licensed place photos and walking/cycling day routes keep credi
             hero_image: image,
           },
         ],
-        meta: {
-          provider: 'WOLFARI',
-          status: 'SUCCESS',
-          stale: false,
-          fetched_at: null,
-          warnings: [],
-        },
+        meta: latestPlaceSearch,
       },
     });
   });
@@ -111,12 +129,18 @@ test('HTTP mock: licensed place photos and walking/cycling day routes keep credi
     });
   });
   await login(page);
+  const unavailable = page.waitForResponse(
+    (response) =>
+      response.status() === 503 && new URL(response.url()).searchParams.get('q') === 'Hội An',
+  );
   await page.goto(`/trips/${tripId}/map`);
-  await page
-    .getByRole('button', { name: /Hội An/ })
-    .first()
-    .click();
   const card = page.getByRole('article', { name: 'Đang chọn Hội An' }).filter({ visible: true });
+  await (await unavailable).finished();
+  await expect(card.getByRole('img', { name: 'Chưa có ảnh Hội An' })).toBeVisible();
+  const placeList = page.locator('[data-region="place-list"]');
+  await placeList.getByRole('button', { name: /Bãi biển/ }).click();
+  photoLookupAvailable = true;
+  await placeList.getByRole('button', { name: /Hội An/ }).click();
   const photo = card.getByRole('img', { name: 'Ảnh Hội An', exact: true });
   await expect(photo).toBeVisible();
   await expect(async () => {
@@ -128,7 +152,8 @@ test('HTTP mock: licensed place photos and walking/cycling day routes keep credi
   }).toPass({ timeout: 5_000 });
   await expect(card.getByRole('link', { name: image.attribution })).toBeVisible();
   await expect(card).not.toContainText('Nguồn:');
-  await page.getByRole('combobox', { name: 'Ngày', exact: true }).selectOption('2026-11-01');
+  await page.getByRole('combobox', { name: 'Ngày', exact: true }).click();
+  await page.getByRole('option', { name: 'Ngày 1', exact: true }).click();
   await expect(page.getByText('2 km · 15 phút (ước lượng ô tô)', { exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: 'Cách di chuyển', exact: true }).selectOption('WALKING');
   await expect(page.getByText('2 km · 15 phút (đi bộ ước tính)', { exact: true })).toBeVisible();

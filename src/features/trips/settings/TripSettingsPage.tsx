@@ -29,7 +29,7 @@ import { TripSettingsOverlay, type TripSettingsSection } from './TripSettingsOve
 import { TripCoverEditor } from './TripCoverEditor';
 import { TripSettingsHub } from './TripSettingsHub';
 import { localTimeToIso } from '../../plan/model/plan-draft';
-import { validTripBudget, validTripTimezone } from '../model/trip-metadata';
+import { tripDateInPastError, validTripBudget, validTripTimezone } from '../model/trip-metadata';
 
 interface SavedSettingsAttempt {
   intent: UpdateTripIntent;
@@ -187,7 +187,8 @@ function EditableTripField({
   editing,
   disabled,
   multiline = false,
-  date = false,
+  dateField,
+  minDate,
   displayValue,
   maxLength = 201,
   numeric = false,
@@ -200,7 +201,8 @@ function EditableTripField({
   editing: boolean;
   disabled: boolean;
   multiline?: boolean;
-  date?: boolean;
+  dateField?: 'startDate' | 'endDate';
+  minDate?: string;
   displayValue?: string;
   maxLength?: number;
   numeric?: boolean;
@@ -210,17 +212,19 @@ function EditableTripField({
 }) {
   const fieldRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (editing && date) fieldRef.current?.querySelector('input')?.focus();
-  }, [date, editing]);
+    if (editing && dateField) fieldRef.current?.querySelector('input')?.focus();
+  }, [dateField, editing]);
   return (
     <div ref={fieldRef} className={styles.fieldBox} data-editing={editing}>
       {editing ? (
-        date ? (
+        dateField ? (
           <VietnameseDateInput
-            id={`trip-settings-${label === 'Ngày đi' ? 'startDate' : 'endDate'}`}
+            id={`trip-settings-${dateField}`}
             label={label}
             pickerLabel={`Lịch ${label.toLocaleLowerCase('vi-VN')}`}
             value={value}
+            min={minDate}
+            today={minDate}
             disabled={disabled}
             error={error}
             onValueChange={onChange}
@@ -397,19 +401,33 @@ function TripInformationForm({
           ? 'Tên chuyến đi không được vượt quá 200 ký tự.'
           : undefined;
   const serverErrors = result?.status === 'validation-error' ? result.fieldErrors : {};
+  const timezoneValid = validTripTimezone(timezone);
+  const today = calendarDate(Date.now(), timezoneValid ? timezone : trip.timezone);
+  const startDateValid = validCalendarDate(startDate);
+  const endDateValid = validCalendarDate(endDate);
+  function editedDatePastErrors(minDate: string) {
+    return {
+      startAt:
+        startDateDirty && startDateValid
+          ? tripDateInPastError(startDate, minDate, 'Ngày đi')
+          : undefined,
+      endAt:
+        endDateDirty && endDateValid ? tripDateInPastError(endDate, minDate, 'Ngày về') : undefined,
+    };
+  }
+  const datePastErrors = editedDatePastErrors(today);
   const startDateError =
     serverErrors.startAt ||
-    (!validCalendarDate(startDate) ? 'Vui lòng chọn ngày đi hợp lệ.' : undefined);
+    (!startDateValid ? 'Vui lòng chọn ngày đi hợp lệ.' : datePastErrors.startAt);
   const endDateError =
     serverErrors.endAt ||
-    (!validCalendarDate(endDate)
+    (!endDateValid
       ? 'Vui lòng chọn ngày về hợp lệ.'
-      : validCalendarDate(startDate) && endDate < startDate
+      : startDateValid && endDate < startDate
         ? 'Ngày về không thể trước ngày đi.'
-        : undefined);
+        : datePastErrors.endAt);
   const timezoneError =
-    serverErrors.timezone ||
-    (!validTripTimezone(timezone) ? 'Vui lòng nhập múi giờ IANA hợp lệ.' : undefined);
+    serverErrors.timezone || (!timezoneValid ? 'Vui lòng nhập múi giờ IANA hợp lệ.' : undefined);
   const budgetError =
     serverErrors.budgetAmount ||
     (budgetValue !== null && !validTripBudget(budgetValue)
@@ -456,6 +474,18 @@ function TripInformationForm({
       intent = attempt.current.intent;
       if (!saveAttempt(intent)) return;
     } else {
+      const dateErrors = editedDatePastErrors(calendarDate(Date.now(), timezone));
+      if (dateErrors.startAt || dateErrors.endAt) {
+        setResult({
+          status: 'validation-error',
+          fieldErrors: {
+            ...(dateErrors.startAt ? { startAt: dateErrors.startAt } : {}),
+            ...(dateErrors.endAt ? { endAt: dateErrors.endAt } : {}),
+          },
+          correlationId: null,
+        });
+        return;
+      }
       setResult(null);
       setReviewedCurrent(false);
       let changes: Omit<
@@ -693,7 +723,8 @@ function TripInformationForm({
           value={startDate}
           displayValue={startDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}
           editing={editing.startDate}
-          date
+          dateField="startDate"
+          minDate={today}
           disabled={fieldsDisabled}
           error={startDateError}
           onEdit={() => setEditing((current) => ({ ...current, startDate: true }))}
@@ -707,7 +738,8 @@ function TripInformationForm({
           value={endDate}
           displayValue={endDate.replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1')}
           editing={editing.endDate}
-          date
+          dateField="endDate"
+          minDate={today}
           disabled={fieldsDisabled}
           error={endDateError}
           onEdit={() => setEditing((current) => ({ ...current, endDate: true }))}

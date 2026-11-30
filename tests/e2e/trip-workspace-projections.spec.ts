@@ -12,6 +12,7 @@ for (const viewport of [
 ]) {
   test(`Create Trip preserves a retryable draft and fits ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const writes: string[] = [];
+    await page.clock.setFixedTime(new Date('2026-10-20T00:00:00Z'));
     page.on('request', (request) => { if (request.method() === 'POST') writes.push(request.url()); });
     await page.setViewportSize(viewport);
     await page.goto('/trips/new');

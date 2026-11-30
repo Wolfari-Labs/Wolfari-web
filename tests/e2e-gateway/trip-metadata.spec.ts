@@ -1,4 +1,5 @@
 import type { Route } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect } from './gateway-fixture';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
@@ -15,6 +16,10 @@ const labels = [
   'Mô tả chuyến đi',
   'Mô tả công khai',
 ];
+
+test.beforeEach(async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-10-31T12:00:00Z'));
+});
 
 function respond(route: Route, data: unknown) {
   return route.fulfill({ json: { data, meta: { correlation_id: 'metadata-http-mock' } } });
@@ -87,6 +92,11 @@ for (const viewport of [
         await page.screenshot({
           path: test.info().outputPath(`trip-metadata-rows-${viewport.name}.png`),
         });
+        await information.getByRole('button', { name: 'Chỉnh sửa tên chuyến đi' }).click();
+        const input = information.getByRole('textbox', { name: 'Tên chuyến đi' });
+        await expect(input).toHaveCSS('min-height', '44px');
+        await expect(input.locator('..')).toHaveCSS('outline-width', '1px');
+        await expect(rows[1]!).toHaveCSS('border-top-width', '1px');
       }
       expect(
         gateway.calls.filter((call) => call.path === apiPath && call.method === 'PATCH'),
@@ -214,6 +224,8 @@ test('HTTP mock: create sends the supported trip budget with inclusive dates', a
   page,
   gateway,
 }) => {
+  const desktop = { width: 1440, height: 900 };
+  await page.setViewportSize(desktop);
   gateway.authenticated = true;
   let createdBody: Record<string, unknown> | null = null;
   await page.route('**/api/v1/trips', async (route) => {
@@ -237,10 +249,44 @@ test('HTTP mock: create sends the supported trip budget with inclusive dates', a
     });
   });
   await page.goto('/trips/new');
-  await page.getByLabel('Tên chuyến đi', { exact: true }).fill('Ngân sách chuyến đi mới');
+  const tripName = page.getByLabel('Tên chuyến đi', { exact: true });
+  await tripName.fill('Ngân sách chuyến đi mới');
   await page.getByLabel('Ngày đi', { exact: true }).fill('01/11/2026');
   await page.getByLabel('Ngày về', { exact: true }).fill('03/11/2026');
-  await page.getByLabel('Múi giờ', { exact: true }).selectOption('__custom__');
+  const timezone = page.getByRole('combobox', { name: 'Múi giờ', exact: true });
+  const menu = page.getByRole('listbox', { name: 'Múi giờ', exact: true });
+  const customTimezone = menu.getByRole('option', {
+    name: 'Múi giờ khác — nhập mã IANA',
+    exact: true,
+  });
+  const formFont = await tripName.evaluate((input) => getComputedStyle(input).fontFamily);
+  await expect(timezone).toHaveCSS('font-family', formFont);
+  await timezone.press('Enter');
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveCSS('border-radius', /[1-9]\d*px/);
+  await expect(customTimezone).toHaveCSS('font-family', formFont);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(timezone).toBeFocused();
+
+  await page.setViewportSize({ width: 402, height: 600 });
+  await timezone.press('Enter');
+  await expect(menu).toBeInViewport({ ratio: 0.99 });
+  await expect(menu.getByRole('option', { selected: true })).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(customTimezone).toBeFocused();
+  await expect(customTimezone).toBeInViewport();
+  const scan = await new AxeBuilder({ page })
+    .include('[role="listbox"]')
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+    .analyze();
+  expect(scan.violations.map(({ id }) => id)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+
+  await page.setViewportSize(desktop);
+  await timezone.click();
+  await customTimezone.click();
   await page.getByLabel('Múi giờ IANA', { exact: true }).fill('America/New_York');
   const budget = page.getByLabel('Ngân sách dự kiến', { exact: true });
   const budgetBox = await budget.boundingBox();

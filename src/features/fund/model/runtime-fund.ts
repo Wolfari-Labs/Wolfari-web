@@ -244,6 +244,7 @@ export interface FundRuntime {
   expenseReceipt?(expenseId: string, signal?: AbortSignal): Promise<Blob>;
   /** Newest-first Holder handovers of a Fund (at most 100). */
   handovers?(fundId: string, signal?: AbortSignal): Promise<HolderHandover[]>;
+  handover?(id: string, fundId: string, signal?: AbortSignal): Promise<HolderHandover>;
   bankTransfers?(fundId: string, signal?: AbortSignal): Promise<BankTransfer[]>;
   closureReadiness?(fundId: string, signal?: AbortSignal): Promise<ClosureReadiness>;
 }

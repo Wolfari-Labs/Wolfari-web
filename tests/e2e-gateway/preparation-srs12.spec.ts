@@ -261,7 +261,8 @@ test('SRS12: packing assignment uses item PATCH and editing preserves completion
   expect(model.rows.packing_items[0]?.status).toBe('TODO');
   await page.getByRole('button', { name: 'Thao tác Áo mưa' }).click();
   await page.getByRole('menuitem', { name: 'Chỉnh sửa' }).click();
-  await dialog.getByLabel('Người chuẩn bị').selectOption(model.trip.current_membership.id);
+  await dialog.getByRole('combobox', { name: 'Người chuẩn bị' }).click();
+  await page.getByRole('option', { name: 'Tôi', exact: true }).click();
   await dialog.getByRole('button', { name: 'Lưu thay đổi' }).click();
   await expect(dialog).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Hoàn thành Áo mưa', exact: true }).click();
@@ -466,7 +467,8 @@ test('SRS12: route details and missing-route state never write the Plan', async 
     await expect.poll(() => Math.max(...tileZooms)).toBeGreaterThan(zoomBefore);
   }
   await page.goto(`${root}/map`);
-  await page.getByRole('combobox', { name: 'Ngày', exact: true }).selectOption('2026-11-01');
+  await page.getByRole('combobox', { name: 'Ngày', exact: true }).click();
+  await page.getByRole('option', { name: 'Ngày 1', exact: true }).click();
   await expect(page.getByText(/1,2 km · 10 phút/)).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('map-route.png'), fullPage: true });
   model.controls.routeMissing = true;

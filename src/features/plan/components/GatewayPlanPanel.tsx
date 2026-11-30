@@ -362,7 +362,11 @@ export function GatewayPlanPanel({
           .
         </Alert>
       )}
-      {commands.pending && <Alert>Đang lưu thay đổi…</Alert>}
+      {commands.pending && (
+        <Alert>
+          {commands.status === 'pending' ? 'Đang lưu thay đổi…' : 'Đang tải lại lịch trình…'}
+        </Alert>
+      )}
       {commands.partialFailure && (
         <Alert tone="warning">
           Thao tác sắp xếp chưa hoàn tất; một phần thay đổi có thể đã được lưu. Tải lại để đối chiếu
@@ -387,37 +391,26 @@ export function GatewayPlanPanel({
       )}
     </div>
   );
-  const utilities = (
-    <>
-      {!editing && (
-        <Button
-          variant="outline"
-          disabled={commands.pending}
-          onClick={() => void commands.reconcile()}
-        >
-          Tải lại để đối chiếu
-        </Button>
-      )}
-      {commands.status === 'unknown' && !editing && (
-        <Button
-          disabled={!commands.canRetryUnknown || commands.pending}
-          onClick={async () => {
-            if (await commands.retryUnknown()) close();
-          }}
-        >
-          Thử lại đúng yêu cầu cũ
-        </Button>
-      )}
-      <details className={styles.syncDetails}>
-        <summary>Chi tiết đồng bộ</summary>
-        <p>
-          Phiên bản {plan.planVersion}. Kéo vào lịch hoặc đổi thứ tự sẽ xóa giờ của hoạt động vừa
-          thả và các hoạt động phía sau trong ngày, giữ giờ của phần phía trước. Kéo về giỏ chỉ bỏ
-          ngày và giờ của hoạt động đó. Thay đổi được lưu lần lượt lên máy chủ và chia sẻ với thành
-          viên; dữ liệu được cập nhật sau khi mọi bước hoàn tất.
-        </p>
-      </details>
-    </>
+  const reloadAction = (
+    <Button
+      variant="ghost"
+      size="icon"
+      icon={<Icon name="refresh" size={18} />}
+      aria-label="Tải lại lịch trình"
+      title="Tải lại lịch trình"
+      disabled={commands.pending || !!editing || !!confirm}
+      onClick={() => void commands.reconcile()}
+    />
+  );
+  const retryAction = commands.status === 'unknown' && !editing && (
+    <Button
+      disabled={!commands.canRetryUnknown || commands.pending}
+      onClick={async () => {
+        if (await commands.retryUnknown()) close();
+      }}
+    >
+      Thử lại đúng yêu cầu cũ
+    </Button>
   );
   const actions = (
     <>
@@ -551,10 +544,9 @@ export function GatewayPlanPanel({
         disabled={locked || !!editing || !!confirm}
         canEdit={canEdit}
         actions={actions}
-        utilities={utilities}
-        recovery={
-          commands.blocked || commands.error || commands.partialFailure ? utilities : undefined
-        }
+        reloadAction={reloadAction}
+        retryAction={retryAction}
+        showRecovery={Boolean(commands.blocked || commands.error || commands.partialFailure)}
         feedback={feedback}
         onEdit={(activity) => {
           trigger.current = document.activeElement as HTMLElement;

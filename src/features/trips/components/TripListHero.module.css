@@ -1,76 +1,76 @@
-/* Web v2 W02 header (Figma 932:6959): greeting at (48,124), actions right-aligned at y=136. */
 .hero {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24px;
+  gap: 12px 24px;
   flex-wrap: wrap;
-  padding: 12px 0 0;
   font-family: var(--v2-font);
 }
-.copy {
+.identity {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 12px;
   min-width: 0;
 }
+.mascot {
+  flex: none;
+  object-fit: contain;
+}
+.copy {
+  min-width: 0;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid var(--v2-blue);
+}
 .greeting {
-  margin: 0;
+  margin: 2px 0 0;
   color: var(--v2-sub);
-  font: 700 18px/normal var(--v2-font);
+  font: 700 13px/18px var(--v2-font);
 }
 .copy h1 {
   margin: 0;
   color: var(--v2-ink);
-  font: 800 40px/normal var(--v2-font);
-}
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  font: 800 clamp(20px, 2.5vw, 30px)/1.15 var(--v2-font);
 }
 .actions {
   display: flex;
-  align-items: center;
-  gap: 14px;
-  min-width: 0;
-  margin-bottom: 16px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-inline-start: auto;
 }
-.create {
+.create,
+.join {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 16px 24px 16px 22px;
+  min-height: 44px;
+  padding: 8px 24px 8px 20px;
   border-radius: var(--v2-radius-pill);
-  background: var(--v2-gradient);
-  color: var(--v2-white);
   font: 800 16px/normal var(--v2-font);
   white-space: nowrap;
-  box-shadow:
-    var(--v2-shadow-float),
-    var(--v2-inset);
 }
-.create:hover {
+.create {
+  background: var(--v2-gradient);
+  color: var(--v2-white);
+  box-shadow: var(--v2-shadow-float), var(--v2-inset);
+}
+.join {
+  background: var(--v2-white);
+  color: var(--v2-ink);
+  box-shadow: var(--v2-shadow-card), var(--v2-inset);
+}
+.create:hover,
+.join:hover {
   transform: translateY(-1px);
 }
 @media (max-width: 768px) {
-  .hero {
-    padding: 4px 0 0;
+  .mascot {
+    width: 48px;
+    height: 40px;
   }
-  .copy h1 {
-    font-size: 30px;
-  }
-  .actions {
-    width: 100%;
-    margin: 0;
-  }
-  .create {
-    flex-shrink: 0;
-    padding: 12px 18px;
+  .create,
+  .join {
+    padding-inline: 14px;
     font-size: 15px;
   }
 }

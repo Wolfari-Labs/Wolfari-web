@@ -5,7 +5,6 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  gap: 14px;
 }
 
 .header,
@@ -17,33 +16,38 @@
   padding-inline: 16px;
 }
 
-.header,
-.list {
+.table {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-field-line);
+  border-radius: var(--v2-radius-row);
   scrollbar-width: thin;
   scrollbar-gutter: stable;
+  scroll-padding-block-start: 32px;
 }
 
 .header {
-  flex: none;
-  overflow-y: hidden;
-  color: var(--v2-sub);
-  font: 700 12px/18px var(--v2-font);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  border-radius: var(--v2-radius-row) var(--v2-radius-row) 0 0;
+  background: var(--v2-track);
+  color: var(--v2-ink);
+  font: 800 12px/18px var(--v2-font);
   letter-spacing: 0.8px;
   text-transform: uppercase;
 }
 
 .list {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   gap: 12px;
-  min-width: 0;
-  min-height: 0;
   padding: 0;
   margin: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   list-style: none;
 }
 
@@ -185,6 +189,10 @@
 
 @container (max-width: 620px) {
   .header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .header > span:not(:first-child) {
     display: none;
   }
 
@@ -199,6 +207,12 @@
 
   .actions {
     justify-content: flex-end;
+  }
+}
+
+@media (max-width: 768px) {
+  .table {
+    overflow: visible;
   }
 }
 

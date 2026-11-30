@@ -27,11 +27,8 @@ import walk from '../../../shared/assets/figma/9c64a.svg';
 import styles from './RuntimeTimeline.module.css';
 import dragIcon from '../../../shared/assets/figma/56e25.svg';
 import moreIcon from '../../../shared/assets/figma/ca9fb.svg';
-import daySun from '../../../shared/assets/figma/trips-plan/day-sun.svg';
 import mapIcon from '../../../shared/assets/figma/trips-plan/plan-map-icon.svg';
 import searchIcon from '../../../shared/assets/figma/ce7fc.svg';
-import { TripWeatherChip, TripWeatherCredit } from '../../weather/TripWeather';
-import { useRuntimeServices } from '../../../app/gateway-context';
 
 const activityIcons: Record<string, string> = {
   SIGHTSEEING: mountain,
@@ -53,8 +50,6 @@ function DayTarget({
   disabled,
   dnd,
   onClick,
-  trip,
-  plan,
 }: {
   day: string;
   label: string;
@@ -62,11 +57,8 @@ function DayTarget({
   disabled: boolean;
   dnd: GatewayDndControls;
   onClick: () => void;
-  trip: TripDetailViewModel;
-  plan: PlanViewModel;
 }) {
   const targetDay = day === 'POOL' ? null : day;
-  const weatherAvailable = !!useRuntimeServices()?.weather;
   const drop = useDroppable({ id: `day:${day}`, disabled: disabled || day === 'ALL' });
   return (
     <Button
@@ -84,13 +76,7 @@ function DayTarget({
         // "Ngày 1" sits over the date; a hidden separator keeps the name "Ngày 1 · 22/09".
         <span>
           {label.split(' · ')[0]} <span className={styles.srOnly}>·</span>{' '}
-          <small>
-            <span>{label.split(' · ')[1]}</span>
-            <span className={styles.dayWeather}>
-              <img src={daySun} alt="" />
-              {weatherAvailable ? <TripWeatherChip trip={trip} plan={plan} date={day} /> : '—'}
-            </span>
-          </small>
+          <small>{label.split(' · ')[1]}</small>
         </span>
       ) : (
         label
@@ -352,14 +338,14 @@ function DropList({
         data-gateway-drop-end
         data-drop-active={(active && !dnd.intent?.beforeId) || undefined}
         data-empty={empty || undefined}
+        aria-hidden={!empty || undefined}
       >
-        {empty
-          ? pool
+        {empty &&
+          (pool
             ? 'Chưa có hoạt động phù hợp trong giỏ. Thả vào đây để bỏ ngày và giờ.'
             : day === null
               ? 'Chưa có hoạt động chưa chọn ngày.'
-              : 'Ngày chưa có hoạt động. Kéo hoạt động vào đây.'
-          : 'Thả vào cuối danh sách'}
+              : 'Ngày chưa có hoạt động. Kéo hoạt động vào đây.')}
       </li>
     </ol>
   );
@@ -377,8 +363,9 @@ export function RuntimeTimeline({
   onArrange,
   actions,
   feedback,
-  utilities,
-  recovery,
+  reloadAction,
+  retryAction,
+  showRecovery,
 }: {
   trip: TripDetailViewModel;
   plan: PlanViewModel;
@@ -391,10 +378,10 @@ export function RuntimeTimeline({
   onArrange: (move: GatewayPlanMove) => Promise<boolean>;
   actions?: ReactNode;
   feedback?: ReactNode;
-  utilities?: ReactNode;
-  recovery?: ReactNode;
+  reloadAction?: ReactNode;
+  retryAction?: ReactNode;
+  showRecovery?: boolean;
 }) {
-  const weatherAvailable = !!useRuntimeServices()?.weather;
   const days = planDays(trip.startAt, trip.endAt, trip.timezone);
   // `?day=YYYY-MM-DD` (e.g. from "Xem lịch trình Ngày N" on the Map) opens that day.
   const [day, setDay] = useState(() => {
@@ -416,7 +403,7 @@ export function RuntimeTimeline({
   const openPool = () => {
     setSidePanel('pool');
     setPoolQuery('');
-    if (day === 'POOL' || day === 'ALL') setDay(days[0] ?? 'ALL');
+    if (day === 'POOL') setDay(days[0] ?? 'ALL');
   };
   const closePool = () => {
     setSidePanel('none');
@@ -430,6 +417,7 @@ export function RuntimeTimeline({
     plan,
     timezone: trip.timezone,
     day,
+    days,
     canEdit: canEdit && !disabled,
     poolOpen: sidePanel === 'pool',
     openPool,
@@ -507,8 +495,19 @@ export function RuntimeTimeline({
         ? 'Hoạt động chưa xếp ngày'
         : dayHeading(day);
   const compactPool = sidePanel === 'pool' && !wide;
+  const allDaysTarget = (
+    <DayTarget
+      day="ALL"
+      label="Tất cả"
+      selected={day === 'ALL'}
+      disabled={!canEdit || disabled}
+      dnd={dnd}
+      onClick={() => setDay('ALL')}
+    />
+  );
   const dayBar = (
     <div className={styles.days} role="group" aria-label="Ngày trong lịch trình">
+      {compactPool && allDaysTarget}
       {days.map((value, index) => (
         <DayTarget
           key={value}
@@ -518,8 +517,6 @@ export function RuntimeTimeline({
           disabled={!canEdit || disabled}
           dnd={dnd}
           onClick={() => setDay(value)}
-          trip={trip}
-          plan={plan}
         />
       ))}
       {days.length < 4 && (
@@ -533,19 +530,7 @@ export function RuntimeTimeline({
           Thêm ngày
         </button>
       )}
-      <DayTarget
-        day="ALL"
-        label="Tất cả"
-        selected={day === 'ALL'}
-        disabled={!canEdit || disabled}
-        dnd={dnd}
-        onClick={() => {
-          setDay('ALL');
-          if (sidePanel === 'pool') setSidePanel('none');
-        }}
-        trip={trip}
-        plan={plan}
-      />
+      {!compactPool && allDaysTarget}
     </div>
   );
   const timeline = (
@@ -588,7 +573,7 @@ export function RuntimeTimeline({
       </p>
       {day === 'ALL' ? (
         <div className={styles.allDays}>
-          {[...days, 'POOL'].map((value) => {
+          {(sidePanel === 'pool' ? days : [...days, 'POOL']).map((value) => {
             const group = visible.filter(
               (activity) => (gatewayActivityDay(activity, trip.timezone) ?? 'POOL') === value,
             );
@@ -644,7 +629,10 @@ export function RuntimeTimeline({
     <section className={styles.surface} aria-label="Địa điểm và hoạt động chưa xếp ngày">
       <div className={styles.poolHeader}>
         <div className={styles.poolHeading}>
-          <h2>Đã chọn · Chưa xếp lịch</h2>
+          <div className={styles.poolTitle}>
+            <h2>Chưa xếp lịch</h2>
+            {reloadAction}
+          </div>
           <span className={styles.poolCount}>
             {poolLocations.length} địa điểm · {poolActivities.length} hoạt động
           </span>
@@ -660,7 +648,7 @@ export function RuntimeTimeline({
         </Button>
       </div>
       {actions && <div className={styles.poolActions}>{actions}</div>}
-      {!recovery && utilities && <div className={styles.recoveryUtilities}>{utilities}</div>}
+      {retryAction && <div className={styles.recoveryActions}>{retryAction}</div>}
       <div className={styles.poolSearch}>
         <img src={searchIcon} width="18" height="18" alt="" />
         <input
@@ -677,7 +665,7 @@ export function RuntimeTimeline({
         disabled={disabled || !canEdit}
         pool
         empty={!poolActivities.length && !poolLocations.length}
-        label="Đã chọn · Chưa xếp lịch"
+        label="Chưa xếp lịch"
       >
         {poolActivities.map((activity, index) => row(activity, index, poolActivities, true))}
         {poolLocations.map((location) => (
@@ -708,8 +696,7 @@ export function RuntimeTimeline({
         ...defaults,
         Accessibility.configure({
           screenReaderInstructions: {
-            draggable:
-              'Nhấn Enter để kéo, lên xuống để chọn vị trí, trái về giỏ, phải sang ngày đang chọn, Enter thả, Escape hủy.',
+            draggable: dnd.keyboardInstructions,
           },
         }),
       ]}
@@ -722,21 +709,17 @@ export function RuntimeTimeline({
         className={styles.workspace}
         onTouchStartCapture={dnd.onTouchStartCapture}
       >
-        <div className={styles.weatherDayBar}>
-          <div className={styles.dayBar}>
-            {!compactPool && dayBar}
-            <PlanMetrics trip={trip} plan={plan} day={day} />
-          </div>
-          {!compactPool && weatherAvailable && (
-            <TripWeatherCredit
-              trip={trip}
-              plan={plan}
-              date={days.includes(day) ? day : (days[0] ?? '')}
-            />
-          )}
+        <div className={styles.dayBar}>
+          {!compactPool && dayBar}
+          <PlanMetrics trip={trip} plan={plan} day={day} />
         </div>
         {!compactPool && feedback}
-        {!compactPool && recovery && <div className={styles.recoveryUtilities}>{recovery}</div>}
+        {sidePanel !== 'pool' && showRecovery && (
+          <div className={styles.recoveryActions}>
+            {reloadAction}
+            {retryAction}
+          </div>
+        )}
         {compactPool ? (
           <>
             <Button ref={poolTrigger} variant="outline" onClick={openPool}>
@@ -752,22 +735,16 @@ export function RuntimeTimeline({
             >
               <div
                 data-runtime-timeline
-                className={styles.workspace}
+                className={`${styles.workspace} ${styles.drawerWorkspace}`}
                 onTouchStartCapture={dnd.onTouchStartCapture}
               >
                 {dayBar}
-                {weatherAvailable && (
-                  <TripWeatherCredit
-                    trip={trip}
-                    plan={plan}
-                    date={days.includes(day) ? day : (days[0] ?? '')}
-                  />
-                )}
-                {feedback}
-                {recovery && <div className={styles.recoveryUtilities}>{recovery}</div>}
-                <div className={styles.compactPlanner}>
-                  {timeline}
-                  {pool}
+                <div className={styles.drawerPlanner}>
+                  {feedback}
+                  <div className={styles.compactPlanner}>
+                    {timeline}
+                    {pool}
+                  </div>
                 </div>
               </div>
             </Drawer>

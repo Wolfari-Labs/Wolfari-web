@@ -195,9 +195,77 @@
   min-height: 44px;
   align-content: center;
 }
+.landing {
+  width: min(calc(100% - 32px), 960px);
+  margin-top: 64px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.landing .banner {
+  min-height: 88px;
+  padding: 16px 112px 16px 20px;
+}
+.landing:not([data-has-trip]) .banner h1 {
+  align-self: center;
+  font-size: clamp(22px, 3vw, 28px);
+  line-height: 1.2;
+}
+.landing .mascot {
+  top: -42px;
+  right: 14px;
+  width: 112px;
+  height: 93px;
+}
+.landingPanels {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: start;
+  gap: 16px;
+}
+.landingPanels > :only-child {
+  grid-column: 1 / -1;
+  width: min(100%, 420px);
+  justify-self: center;
+}
+.pendingItem {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: var(--v2-radius-row);
+  background: var(--v2-row);
+}
+.pendingItem h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font: 800 17px/24px var(--v2-font);
+}
+.pendingMetadata {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--v2-nav-text);
+  font-size: 13px;
+  line-height: 19px;
+}
+.pendingMetadata dt {
+  font-weight: 700;
+}
+.pendingMetadata dd {
+  margin: 0;
+}
+.pendingActions {
+  justify-content: flex-end;
+}
+.pendingActions > button {
+  padding-inline: 14px;
+}
 @media (max-width: 768px) {
   .response {
     margin-top: 72px;
+  }
+  .landingPanels {
+    grid-template-columns: minmax(0, 1fr);
   }
   .mascot {
     top: -64px;
@@ -219,6 +287,15 @@
   }
   .banner {
     border-radius: var(--v2-radius-tile);
+  }
+  .landing .banner {
+    padding-inline-end: 80px;
+  }
+  .landing .mascot {
+    top: -34px;
+    right: 10px;
+    width: 88px;
+    height: 73px;
   }
   .response[data-has-trip] .banner {
     min-height: 120px;

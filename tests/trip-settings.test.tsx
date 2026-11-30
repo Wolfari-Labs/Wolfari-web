@@ -214,6 +214,7 @@ describe('Trip Settings', () => {
   }, 10000);
 
   it('saves inclusive trip dates, timezone and budget and restores the exact uncertain command', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-31T12:00:00Z'));
     const user = userEvent.setup();
     const { updateTrip, unmount } = mount();
     updateTrip.mockResolvedValueOnce({ status: 'unknown', correlationId: null, retryable: true });
@@ -239,6 +240,7 @@ describe('Trip Settings', () => {
     });
     expect(screen.getByLabelText('Ngày đi')).toBeDisabled();
     unmount();
+    clock.mockReturnValue(Date.parse('2026-11-30T00:00:00Z'));
     const next = mount(previewTripId, `/trips/${previewTripId}/settings?mode=edit`);
     expect(await screen.findByLabelText('Múi giờ')).toHaveValue('America/New_York');
     expect(screen.getByLabelText('Ngân sách chuyến đi')).toHaveValue('999999999999');
@@ -248,6 +250,7 @@ describe('Trip Settings', () => {
   });
 
   it('keeps a rejected trip range in the draft and explains the scheduled-item conflict', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-23T00:00:00Z'));
     const user = userEvent.setup();
     const { updateTrip } = mount();
     updateTrip.mockResolvedValueOnce({
@@ -266,6 +269,32 @@ describe('Trip Settings', () => {
     expect(screen.getByLabelText('Ngày về')).toHaveValue('24/09/2026');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeEnabled());
     expect(updateTrip).toHaveBeenCalledOnce();
+  });
+
+  it('rejects new past travel dates while keeping existing historical dates editable as metadata', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-11-30T00:00:00Z'));
+    const user = userEvent.setup();
+    const { updateTrip } = mount(previewTripId, `/trips/${previewTripId}/settings?mode=edit`);
+    await user.click(await screen.findByRole('button', { name: 'Chỉnh sửa ngày đi' }));
+    await user.click(screen.getByRole('button', { name: 'Chỉnh sửa ngày về' }));
+    const start = screen.getByLabelText('Ngày đi');
+    const end = screen.getByLabelText('Ngày về');
+    const originalStart = (start as HTMLInputElement).value;
+    const originalEnd = (end as HTMLInputElement).value;
+    fireEvent.change(start, { target: { value: '28/11/2026' } });
+    fireEvent.change(end, { target: { value: '29/11/2026' } });
+    expect(start).toHaveAccessibleDescription('Ngày đi không thể là ngày trong quá khứ.');
+    expect(end).toHaveAccessibleDescription('Ngày về không thể là ngày trong quá khứ.');
+    expect(screen.getByRole('button', { name: 'Lưu thay đổi' })).toBeDisabled();
+
+    fireEvent.change(start, { target: { value: originalStart } });
+    fireEvent.change(end, { target: { value: originalEnd } });
+    await user.click(screen.getByRole('button', { name: 'Chỉnh sửa tên chuyến đi' }));
+    fireEvent.change(screen.getByLabelText('Tên chuyến đi'), { target: { value: 'Tên mới' } });
+    await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    await waitFor(() => expect(updateTrip).toHaveBeenCalledOnce());
+    expect(updateTrip.mock.calls[0]![0].intent).not.toHaveProperty('startAt');
+    expect(updateTrip.mock.calls[0]![0].intent).not.toHaveProperty('endAt');
   });
 
   it('validates metadata before saving and clears the existing trip budget explicitly', async () => {

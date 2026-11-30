@@ -24,7 +24,6 @@ import {
 } from '../src/shared/lib/payos-return';
 import {
   PaymentAttemptStatus,
-  PayosReturnNotice,
   fundReturnUrl,
   useContributionPayment,
   usePayosReturn,
@@ -260,9 +259,7 @@ function Checkout({ runtime, session }: { runtime: FundRuntime; session: Command
   const payment = useContributionPayment(runtime, actor, trip, session, contribution);
   return (
     <>
-      {payment.attemptId && (
-        <PaymentAttemptStatus attempt={payment.attempt} onCheck={payment.check} />
-      )}
+      {payment.attemptId && <PaymentAttemptStatus attempt={payment.attempt} />}
       {!payment.open && (
         <FinanceAction
           label="Thanh toán qua payOS"
@@ -311,7 +308,7 @@ describe('payOS checkout', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Thanh toán qua payOS' }));
     expect(
-      screen.getByText(/chuyển tiền thật, vào thẳng tài khoản của người giữ quỹ/),
+      screen.getByText(/chuyển tiền thật vào thẳng tài khoản của người giữ quỹ/),
     ).toBeVisible();
     expect(screen.queryByText(/không chuyển tiền thật/)).not.toBeInTheDocument();
     fireEvent.submit(screen.getByRole('form'));
@@ -326,8 +323,8 @@ describe('payOS checkout', () => {
       [contribution]: attemptId,
     });
     expect(screen.queryByRole('button', { name: 'Thanh toán qua payOS' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Kiểm tra trạng thái' }));
-    expect(await screen.findByText('Quỹ đã nhận tiền')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Kiểm tra trạng thái' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Quỹ đã nhận tiền', {}, { timeout: 6000 })).toBeVisible();
     expect(
       screen.queryByRole('link', { name: 'Mở trang thanh toán payOS' }),
     ).not.toBeInTheDocument();
@@ -376,17 +373,9 @@ function Where() {
   const location = useLocation();
   return <output data-testid="where">{location.pathname + location.search}</output>;
 }
-function Returned({
-  runtime,
-  refresh,
-  reading,
-}: {
-  runtime: FundRuntime;
-  refresh: () => void;
-  reading: boolean;
-}) {
-  const state = usePayosReturn(runtime, actor, trip, refresh);
-  return <PayosReturnNotice state={state} reading={reading} onShowContributions={() => {}} />;
+function Returned({ runtime, refresh }: { runtime: FundRuntime; refresh: () => void }) {
+  usePayosReturn(runtime, actor, trip, refresh);
+  return null;
 }
 
 describe('payOS return page', () => {
@@ -394,41 +383,40 @@ describe('payOS return page', () => {
     createPaymentRecovery(sessionStorage).save(actor, trip, attemptId, contribution);
     const read = vi.fn<NonNullable<FundRuntime['paymentAttempt']>>().mockResolvedValue(payos);
     const refresh = vi.fn();
-    const view = (reading: boolean) => (
+    const client = queries();
+    render(
       <QueryClientProvider client={client}>
         <MemoryRouter
           initialEntries={[`/trips/${trip}/fund?provider=PAYOS&status=PAID&orderCode=42`]}
         >
-          <Returned runtime={runtimeWith(read)} refresh={refresh} reading={reading} />
+          <Returned runtime={runtimeWith(read)} refresh={refresh} />
           <Where />
         </MemoryRouter>
-      </QueryClientProvider>
+      </QueryClientProvider>,
     );
-    const client = queries();
-    const { rerender } = render(view(true));
-    expect(screen.getByText('Đang kiểm tra kết quả thanh toán…')).toBeVisible();
     await waitFor(() =>
       expect(screen.getByTestId('where')).toHaveTextContent(`/trips/${trip}/fund`),
     );
     expect(screen.getByTestId('where').textContent).not.toContain('?');
     expect(refresh).toHaveBeenCalled();
-    rerender(view(false));
-    expect(await screen.findByText('Đang chờ thanh toán trên payOS')).toBeVisible();
-    expect(screen.getByText(/Trang payOS không xác nhận khoản đóng/)).toBeVisible();
-    expect(screen.queryByText('Quỹ đã nhận tiền')).not.toBeInTheDocument();
-    expect(read).toHaveBeenCalledWith(attemptId, expect.anything());
-    fireEvent.click(screen.getByRole('button', { name: 'Đóng thông báo' }));
+    await waitFor(() => expect(read).toHaveBeenCalledWith(attemptId, expect.anything()));
+    expect(client.getQueryData(['finance', actor, trip, 'payment-attempt', attemptId])).toEqual(
+      payos,
+    );
     expect(screen.queryByLabelText('Kết quả thanh toán payOS')).not.toBeInTheDocument();
   }, 15000);
 
-  it('shows nothing without the payOS hint', () => {
+  it('ignores a status parameter without the payOS hint', () => {
+    const refresh = vi.fn();
+    const read = vi.fn();
     render(
       <QueryClientProvider client={queries()}>
         <MemoryRouter initialEntries={[`/trips/${trip}/fund?status=PAID`]}>
-          <Returned runtime={runtimeWith(vi.fn())} refresh={vi.fn()} reading={false} />
+          <Returned runtime={runtimeWith(read)} refresh={refresh} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(screen.queryByLabelText('Kết quả thanh toán payOS')).not.toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 });

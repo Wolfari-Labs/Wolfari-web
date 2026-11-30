@@ -1,8 +1,6 @@
-/* Web v2 W/Trip card (Figma 932:6935) and W02 featured trip (932:6959 "Featured trip"). */
 .card {
   position: relative;
   min-width: 0;
-  min-height: 281px;
   border-radius: var(--v2-radius-tile);
   background: var(--v2-white);
   box-shadow: var(--v2-shadow-drop), var(--v2-inset);
@@ -18,15 +16,15 @@
 .link {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   height: 100%;
-  padding: 10px 10px 14px;
+  padding: 8px 8px 12px;
   border-radius: inherit;
   color: inherit;
 }
 .photo {
   position: relative;
-  height: 150px;
+  aspect-ratio: 2.3;
   overflow: hidden;
   border-radius: 22px;
   background: var(--v2-sky);
@@ -43,12 +41,12 @@
 }
 .status {
   position: absolute;
-  top: 12px;
-  left: 12px;
+  top: 10px;
+  left: 10px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-radius: var(--v2-radius-pill);
   background: #eef1f7;
   color: var(--v2-sub);
@@ -70,13 +68,19 @@
   background: #2dbe7a;
 }
 .body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
   padding: 0 8px;
 }
-.body h2 {
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.details h2 {
   margin: 0;
   overflow: hidden;
   color: var(--v2-ink);
@@ -87,7 +91,8 @@
 .metadata {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 4px 10px;
   color: var(--v2-sub);
   font: 700 13px/normal var(--v2-font);
 }
@@ -97,15 +102,8 @@
   gap: 5px;
   white-space: nowrap;
 }
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: 4px;
-}
 .role {
-  padding: 5px 12px 5px 10px;
+  padding: 3px 8px;
   border-radius: var(--v2-radius-pill);
   background: var(--v2-lilac);
   color: var(--v2-violet-text);
@@ -115,25 +113,47 @@
   background: var(--v2-butter);
   color: var(--v2-warning-text);
 }
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--v2-blue-text);
+  font: 700 12px/normal var(--v2-font);
+}
+.track {
+  position: relative;
+  flex: 1;
+  max-width: 136px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--v2-radius-pill);
+  background: #e3e9f7;
+}
+.track span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-gradient);
+}
 .go {
   display: grid;
   place-items: center;
-  padding: 9px;
+  width: 34px;
+  height: 34px;
   border-radius: var(--v2-radius-pill);
   background: var(--v2-mint);
   color: var(--v2-ink);
 }
-/* The Figma grid cycles the pastel arrow discs: mint, butter, sky, peach, lilac. */
-.card:nth-child(5n + 3) .go {
+.card:nth-child(5n + 2) .go {
   background: var(--v2-butter);
 }
-.card:nth-child(5n + 4) .go {
+.card:nth-child(5n + 3) .go {
   background: var(--v2-sky);
 }
-.card:nth-child(5n + 5) .go {
+.card:nth-child(5n + 4) .go {
   background: var(--v2-peach);
 }
-.card:nth-child(5n + 6) .go {
+.card:nth-child(5n + 5) .go {
   background: var(--v2-lilac);
 }
 .more {
@@ -157,114 +177,8 @@
   background: rgb(255 255 255 / 92%);
   box-shadow: var(--v2-shadow-card);
 }
-
-/* Featured trip: 34px radius, white → #eef4ff surface, 376px photo, 30px title, progress. */
-.featured {
-  min-height: 584px;
-  border-radius: 34px;
-  background: linear-gradient(to bottom, var(--v2-white), #eef4ff);
-  box-shadow: var(--v2-shadow-float), var(--v2-inset);
-}
-/* Two regular cards stack beside the featured card (also in the two-column 769–1100 grid), so
-   the neighbour card is never stretched to the featured height. */
-@media (min-width: 769px) {
-  .featured {
-    grid-row: span 2;
-  }
-}
-.featured .link {
-  gap: 16px;
-  padding: 12px 12px 20px;
-}
-.featured .photo {
-  height: 376px;
-  border-radius: 26px;
-}
-.featured .status {
-  top: 14px;
-  left: 14px;
-}
-.featured .body {
-  gap: 10px;
-  padding: 0 10px;
-  min-height: 160px;
-}
-.featured .body h2 {
-  font-size: 30px;
-}
-.featuredMeta {
-  margin: 0;
-  color: var(--v2-sub);
-  font: 600 15px/normal var(--v2-font);
-}
-.progress {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--v2-blue-text);
-  font: 700 14px/normal var(--v2-font);
-}
-.track {
-  position: relative;
-  width: 300px;
-  max-width: 70%;
-  height: 10px;
-  overflow: hidden;
-  border-radius: var(--v2-radius-pill);
-  background: #e3e9f7;
-}
-.track span {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: 5px;
-  background: var(--v2-gradient);
-}
-.featured .footer {
-  justify-content: flex-end;
-  padding-top: 6px;
-}
-.open {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 16px 12px 20px;
-  border-radius: var(--v2-radius-pill);
-  background: var(--v2-gradient);
-  color: var(--v2-white);
-  font: 800 15px/normal var(--v2-font);
-  box-shadow: var(--v2-shadow-float), var(--v2-inset);
-}
-.mascot {
-  position: absolute;
-  z-index: 1;
-  top: -38px;
-  right: -18px;
-  width: 118px;
-  height: 98px;
-  object-fit: contain;
-  pointer-events: none;
-}
-.featured .more {
-  top: 24px;
-  right: 92px;
-}
-@media (max-width: 768px) {
-  .featured {
-    min-height: 0;
-  }
-  .featured .photo {
-    height: 220px;
-  }
-  .featured .body h2 {
-    font-size: 24px;
-  }
-  .mascot {
-    display: none;
-  }
-}
-/* The waving mascot only fits beside the featured card on wide layouts. */
-@media (max-width: 1280px) {
-  .mascot {
-    display: none;
+@media (hover: none) {
+  .more {
+    opacity: 1;
   }
 }

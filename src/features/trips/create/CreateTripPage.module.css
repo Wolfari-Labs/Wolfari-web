@@ -478,6 +478,11 @@
   opacity: 0;
 }
 
+.uploadCover:focus-within {
+  outline: var(--focus-width) solid var(--focus-color);
+  outline-offset: var(--focus-offset);
+}
+
 .uploadCover span {
   color: #079fc5;
   font-size: 22px;
@@ -509,6 +514,32 @@
   box-shadow: 0 0 0 2px #079fc5;
 }
 
+.coverLegend {
+  width: 100%;
+  padding: 0;
+}
+
+.coverHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.coverHeading .removeCover {
+  padding: 6px 10px;
+  background: var(--v2-white);
+  color: var(--v2-danger-text);
+}
+
+@media (hover: hover) {
+  .coverHeading .removeCover:hover:not(:disabled) {
+    background: var(--v2-danger-text);
+    color: var(--v2-white);
+  }
+}
+
 .draftNote {
   margin: -4px 0 0;
   padding: 11px 13px;
@@ -534,7 +565,7 @@
   padding-top: 2px;
 }
 
-.actions > a {
+.actions > .cancelAction {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -545,11 +576,18 @@
   font-weight: 600;
 }
 
+.actions > button.discardAction:not(:disabled) {
+  background: var(--v2-butter);
+  color: var(--v2-ink);
+}
+
 .destinationPanel {
   overflow: hidden;
 }
 
 .mapArea {
+  --map-saved-pin-fill: linear-gradient(to bottom, #ffd66b, #f5a623);
+  --map-viewed-pin-ring: rgb(245 166 35 / 30%);
   position: relative;
   display: grid;
   place-items: center;
@@ -606,6 +644,12 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+.closeDestinationCard {
+  flex: none;
+  align-self: flex-start;
+  margin-inline-start: auto;
 }
 
 .selectedDestination small {
@@ -1010,7 +1054,7 @@
   }
 
   .actions > button:first-child,
-  .actions > a {
+  .actions > .cancelAction {
     display: none;
   }
 
@@ -1437,12 +1481,12 @@
     padding-top: 6px;
   }
 
-  .actions > a {
+  .actions > .cancelAction {
     min-height: 46px;
     padding: 13px 22px 13px 20px;
     border-radius: var(--v2-radius-pill);
-    background: var(--v2-white);
-    color: var(--v2-ink);
+    background: var(--v2-danger-text);
+    color: var(--v2-white);
     font: 800 15px/normal var(--v2-font);
     text-decoration: none;
     box-shadow: var(--v2-shadow-card), var(--v2-inset);
@@ -1504,11 +1548,15 @@
     right: auto;
     bottom: auto;
     left: 16px;
+    max-width: calc(100% - 76px);
     padding: 5px 10px;
+    overflow: hidden;
     border-radius: var(--v2-radius-pill);
     background: rgb(255 255 255 / 90%);
     color: var(--v2-nav-text);
     font: 700 12px/normal var(--v2-font);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .selectedDestination {

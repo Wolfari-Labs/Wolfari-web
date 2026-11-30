@@ -4,6 +4,40 @@ const tripId = '11111111-1111-4111-8111-111111111111';
 const memberId = `b${tripId.slice(1)}`;
 const memberUserId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
+test('HTTP mock: member table heading stays with the roster while scrolling', async ({
+  page,
+  gateway,
+}) => {
+  gateway.authenticated = true;
+  const members = Array.from({ length: 16 }, (_, index) => ({
+    id: `20000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    trip_id: tripId,
+    user_id: `30000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+    role: 'MEMBER',
+    joined_at: '2026-10-03T00:00:00Z',
+    left_at: null,
+    display_name: `Thành viên thử ${index + 1}`,
+  }));
+  await page.route(`**/api/v1/trips/${tripId}/members?*`, async (route) =>
+    route.fulfill({ json: { data: { items: members, next_cursor: null } } }),
+  );
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await page.goto(`/trips/${tripId}/members`);
+
+  const list = page.getByRole('group', { name: 'Bảng thành viên', exact: true });
+  const heading = list.locator('[data-region="member-roster-heading"]');
+  await expect(heading).toHaveCSS('font-weight', '800');
+  const start = (await heading.boundingBox())!;
+  await list.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(200);
+  await expect(list.getByText('Thành viên thử 16', { exact: true })).toBeInViewport();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  const after = (await heading.boundingBox())!;
+  expect(Math.abs(after.y - start.y)).toBeLessThanOrEqual(1);
+});
+
 test('HTTP mock: roster roles match current data and transfer opens the existing confirmation form', async ({
   page,
   gateway,

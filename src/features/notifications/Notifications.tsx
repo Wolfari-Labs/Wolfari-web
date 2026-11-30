@@ -12,6 +12,8 @@ export function Notifications({ actor }: { actor: string }) {
     enabled: !!repository,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
   return (

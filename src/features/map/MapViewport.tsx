@@ -355,7 +355,11 @@ export function MapViewport({
         ))}
       </div>
 
-      <div className={styles.legend} aria-label="Chú thích bản đồ">
+      <div
+        className={`${styles.legend} ${runtimeMap ? styles.runtimeLegend : ''}`}
+        role="group"
+        aria-label="Chú thích bản đồ"
+      >
         <span>
           <i className={styles.scheduledDot} />
           Trong lịch
@@ -364,6 +368,12 @@ export function MapViewport({
           <i className={styles.unscheduledDot} />
           Đã chọn · Chưa xếp
         </span>
+        {runtimeMap && (
+          <span>
+            <i className={styles.unselectedLegendDot} />
+            Chưa chọn
+          </span>
+        )}
       </div>
 
       {pinNotice}

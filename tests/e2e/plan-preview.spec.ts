@@ -52,9 +52,9 @@ for (const size of [
     await page.getByRole('button', { name: /Ngày 2/ }).click();
     await expect(page.getByRole('heading', { name: 'Chưa có nội dung' })).toBeVisible();
     await page.getByRole('button', { name: /Ngày 1/ }).click();
-    await expect(page.getByRole('heading', { name: 'Đã chọn · Chưa xếp lịch' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Chưa xếp lịch' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Thêm hoạt động' }).click();
-    const pool = page.getByRole('region', { name: 'Đã chọn · Chưa xếp lịch' });
+    const pool = page.getByRole('region', { name: 'Chưa xếp lịch' });
     await expect(pool).toBeVisible();
     await expect(pool.getByText('Chỉ lưu trên thiết bị này', { exact: true })).toBeVisible();
     await expect(pool.getByText('Chùa Linh Ứng', { exact: true })).toBeVisible();
@@ -144,7 +144,7 @@ test('keyboard drag moves an activity between the local pool and the selected da
   await page.goto(route);
   await expect(page.getByRole('heading', { name: 'Bán đảo Sơn Trà', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Thêm hoạt động' }).click();
-  const pool = page.getByRole('region', { name: 'Đã chọn · Chưa xếp lịch' });
+  const pool = page.getByRole('region', { name: 'Chưa xếp lịch' });
   const timeline = page.getByRole('list', { name: 'Các hoạt động trong ngày' });
   const poolHandle = pool.getByRole('button', { name: 'Kéo hoạt động Chùa Linh Ứng' });
   const poolBox = await pool.boundingBox();

@@ -124,16 +124,16 @@ describe('POI hero image presentation', () => {
     expect(credit).toHaveAttribute('href', photo.sourceUrl);
     expect(credit).toHaveAttribute('rel', 'noopener noreferrer');
     expect(credit).toHaveAttribute('target', '_blank');
-    expect(screen.queryByAltText(/Ảnh minh họa cho Chùa Cầu/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Chưa có ảnh Chùa Cầu' })).not.toBeInTheDocument();
   });
-  it('falls back to the template artwork when the photo is absent or fails to load', () => {
+  it('shows a neutral placeholder when the photo is absent or fails to load', () => {
     const { unmount } = detail(null);
-    expect(screen.getByAltText(/Ảnh minh họa cho Chùa Cầu/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Chưa có ảnh Chùa Cầu' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: photo.attribution })).not.toBeInTheDocument();
     unmount();
     detail(photo);
     fireEvent.error(screen.getByRole('img', { name: 'Ảnh Chùa Cầu' }));
-    expect(screen.getByAltText(/Ảnh minh họa cho Chùa Cầu/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Chưa có ảnh Chùa Cầu' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: photo.attribution })).not.toBeInTheDocument();
   });
   it('shows the photo and credit in the selected-place card on the map', () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ContentState } from '../../shared/components/ContentState';
 import { Button } from '../../shared/components/Button';
@@ -47,16 +47,18 @@ function ResponseCard({
   title = 'Lời mời chuyến đi',
   tripName,
   subtitle,
+  landing = false,
   children,
 }: {
   title?: string;
   tripName?: string;
   subtitle?: ReactNode;
+  landing?: boolean;
   children: ReactNode;
 }) {
   return (
     <section
-      className={styles.response}
+      className={landing ? `${styles.response} ${styles.landing}` : styles.response}
       data-flow="invitation-response"
       data-has-trip={tripName ? true : undefined}
     >
@@ -74,13 +76,13 @@ function ResponseCard({
 }
 
 /** A typed join code opens the same preview/accept flow as a share link. */
-function CodeEntry() {
+function CodeEntry({ onCode }: { onCode: (code: string) => void }) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string>();
   return (
     <form
       className={invitationStyles.panel}
-      aria-label="Nhập mã mời"
+      aria-labelledby="invitation-code-heading"
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -89,12 +91,13 @@ function CodeEntry() {
           setError('Mã mời gồm 8 ký tự chữ và số, ví dụ ABCD-1234.');
           return;
         }
-        invitationToken.open(code);
+        onCode(code);
       }}
     >
+      <h2 id="invitation-code-heading">Nhập mã mời</h2>
       <Input
         label="Mã mời"
-        hint="Mã 8 ký tự Owner gửi cho bạn, ví dụ ABCD-1234."
+        hint="Mã 8 ký tự, ví dụ ABCD-1234."
         value={value}
         error={error}
         autoComplete="off"
@@ -106,10 +109,17 @@ function CodeEntry() {
           setError(undefined);
         }}
       />
-      <div className={invitationStyles.actions}>
-        <Button type="submit">Xem lời mời</Button>
-      </div>
+      <Button type="submit">Xem lời mời</Button>
     </form>
+  );
+}
+
+function PendingInvitationsPanel({ children }: { children: ReactNode }) {
+  return (
+    <section className={invitationStyles.panel} aria-labelledby="pending-invitations-heading">
+      <h2 id="pending-invitations-heading">Lời mời đang chờ bạn</h2>
+      {children}
+    </section>
   );
 }
 
@@ -117,6 +127,8 @@ const noSubscription = () => () => undefined;
 const authenticated = () => 'authenticated';
 export function InvitationPage() {
   const manager = useOptionalSessionManager();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const session = useSyncExternalStore(
     manager?.subscribe ?? noSubscription,
     manager?.status ?? authenticated,
@@ -124,28 +136,47 @@ export function InvitationPage() {
   const revision = useSyncExternalStore(invitationToken.subscribe, invitationToken.revision);
   const [declined, setDeclined] = useState(false);
   const token = invitationToken.read();
+  const enterCode =
+    searchParams.get('mode') === 'code' && (!token || !invitationResponseAttempt.read(token));
   useEffect(() => {
     if (session === 'anonymous' || session === 'expired') invitationResponseAttempt.clear();
   }, [session]);
   // Remount the request owner across session/token changes to discard stale results.
-  if (declined && !token)
+  if (declined && !token && !enterCode)
     return (
       <ResponseCard title="Đã từ chối lời mời">
         <Link to={paths.trips}>Đến danh sách chuyến đi</Link>
       </ResponseCard>
     );
-  if (!token)
+  if (enterCode || !token)
     return (
-      <ResponseCard>
-        <p>Mở liên kết trong email hoặc nhập mã mời Owner đã gửi.</p>
-        <CodeEntry />
-        {session === 'authenticated' && <MyInvitations />}
-        {(session === 'anonymous' || session === 'expired') && (
-          <p>
-            Lời mời gửi qua email sẽ hiện ở đây sau khi bạn{' '}
-            <Link to="/login?returnTo=%2Finvitations">đăng nhập</Link> bằng đúng email đó.
-          </p>
-        )}
+      <ResponseCard landing>
+        <div className={styles.landingPanels}>
+          <CodeEntry
+            onCode={(code) => {
+              invitationToken.open(code);
+              if (enterCode) void navigate(paths.invitations, { replace: true });
+            }}
+          />
+          {session === 'authenticated' ? (
+            <MyInvitations />
+          ) : (
+            <PendingInvitationsPanel>
+              {session === 'unknown' ? (
+                <p role="status">Đang tải lời mời…</p>
+              ) : (
+                <p>
+                  <Link
+                    to={`${paths.login}?returnTo=${encodeURIComponent(enterCode ? paths.invitationCode : paths.invitations)}`}
+                  >
+                    Đăng nhập
+                  </Link>{' '}
+                  bằng email được mời để xem lời mời.
+                </p>
+              )}
+            </PendingInvitationsPanel>
+          )}
+        </div>
       </ResponseCard>
     );
   if (session === 'unknown')
@@ -544,8 +575,7 @@ function MyInvitations() {
   const unresolvedId =
     items.find((item) => invitationResponseAttempt.read('id:' + item.id))?.id ?? null;
   return (
-    <section className={invitationStyles.panel} aria-label="Lời mời đang chờ bạn">
-      <h2>Lời mời đang chờ bạn</h2>
+    <PendingInvitationsPanel>
       {query.isPending && <p role="status">Đang tải lời mời của bạn…</p>}
       {query.isError && (
         <Alert tone="warning" live>
@@ -556,22 +586,33 @@ function MyInvitations() {
         </Alert>
       )}
       {notice && <Alert live>{notice}</Alert>}
-      {query.isSuccess && items.length === 0 && (
-        <p>
-          Chưa có lời mời nào gửi tới email đã xác minh của bạn. Lời mời qua email chỉ hiện khi bạn
-          đăng nhập đúng email đó và đã xác minh.
-        </p>
-      )}
+      {query.isSuccess && items.length === 0 && <p>Bạn chưa có lời mời nào đang chờ.</p>}
       <ul className={invitationStyles.list}>
         {items.map((item) => {
           const attempt = invitationResponseAttempt.read('id:' + item.id);
           const dates = tripDates(item);
           return (
-            <li className={invitationStyles.item} key={item.id}>
-              <strong>{item.tripName}</strong>
-              <span>{item.inviterDisplayName || 'Một thành viên'} mời bạn tham gia.</span>
-              {dates && <span>Thời gian chuyến đi: {dates}</span>}
-              <span>Hết hạn {new Date(item.expiresAt).toLocaleString('vi-VN')}</span>
+            <li className={styles.pendingItem} key={item.id}>
+              <h3>{item.tripName}</h3>
+              <dl className={styles.pendingMetadata}>
+                <dt>Người mời</dt>
+                <dd>{item.inviterDisplayName || 'Một thành viên'}</dd>
+                {dates && (
+                  <>
+                    <dt>Thời gian</dt>
+                    <dd>{dates}</dd>
+                  </>
+                )}
+                <dt>Hết hạn</dt>
+                <dd>
+                  <time dateTime={item.expiresAt}>
+                    {new Date(item.expiresAt).toLocaleString('vi-VN', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </time>
+                </dd>
+              </dl>
               {failure?.id === item.id && (
                 <Alert tone="warning" live>
                   {failure.error.code === 'SERVICE_UNAVAILABLE'
@@ -579,7 +620,7 @@ function MyInvitations() {
                     : recipientInvitationErrorMessage(failure.error, false)}
                 </Alert>
               )}
-              <div className={invitationStyles.actions}>
+              <div className={`${invitationStyles.actions} ${styles.pendingActions}`}>
                 <Button
                   variant="outline"
                   disabled={
@@ -608,6 +649,6 @@ function MyInvitations() {
           );
         })}
       </ul>
-    </section>
+    </PendingInvitationsPanel>
   );
 }

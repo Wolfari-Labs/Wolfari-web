@@ -31,6 +31,8 @@ const safetyByPage = new WeakMap<Page, Safety>();
 
 const list = (page: Page, container: 'DAY' | 'POOL') =>
   page.locator(`[data-draft-list="${container}"]:visible`);
+const dayList = (page: Page, day: string) =>
+  list(page, 'DAY').and(page.locator(`[data-draft-day="${day}"]`));
 const row = (page: Page, id: string, container: 'DAY' | 'POOL' = 'DAY') =>
   list(page, container).locator(`[data-draft-activity="${id}"]`);
 const handle = (page: Page, id: string, container: 'DAY' | 'POOL' = 'DAY') =>
@@ -61,7 +63,7 @@ async function expectDayOrder(page: Page, expected: string[], day = firstDay) {
     .toEqual(expected);
   await expect
     .poll(() =>
-      list(page, 'DAY')
+      dayList(page, day)
         .locator('[data-draft-activity]')
         .evaluateAll((elements) =>
           elements.map((element) => element.getAttribute('data-draft-activity')),
@@ -155,6 +157,8 @@ test('Fixture: pointer reorders repeatedly without an editor and persists exact 
   page,
 }) => {
   const [a, b, c, d] = originalIds as [string, string, string, string];
+  const end = list(page, 'DAY').locator('[data-draft-drop-end]');
+  await expect(end).toBeEmpty();
   await pointerDrop(page, handle(page, a), card(page, c), 'after');
   let draft = await expectDayOrder(page, [b, c, a, d]);
   inDay(draft, firstDay).slice(0, 2).forEach(expectOriginalTimes);
@@ -170,11 +174,7 @@ test('Fixture: pointer reorders repeatedly without an editor and persists exact 
   await expectDayOrder(page, [a, b, d, c]);
   await expect(handle(page, d)).toBeFocused();
 
-  await pointerDrop(
-    page,
-    handle(page, a),
-    list(page, 'DAY').getByText('Thả ở đây để xếp cuối ngày', { exact: true }),
-  );
+  await pointerDrop(page, handle(page, a), end);
   await expectDayOrder(page, [b, d, c, a]);
   await expect(handle(page, a)).toBeFocused();
   await page.reload();
@@ -195,7 +195,7 @@ for (const insertion of [
     const added = poolId(5);
     const target =
       insertion.index === 4
-        ? list(page, 'DAY').getByText('Thả ở đây để xếp cuối ngày', { exact: true })
+        ? list(page, 'DAY').locator('[data-draft-drop-end]')
         : card(page, originalIds[insertion.index]!);
     await pointerDrop(
       page,
@@ -244,6 +244,75 @@ test('Fixture: pointer inserts into an empty day and returns only that activity 
   });
   inDay(draft, firstDay).forEach(expectOriginalTimes);
   await expect(handle(page, added, 'POOL')).toBeFocused();
+});
+
+test('Fixture: pointer adds pool activities to different days without leaving All', async ({
+  page,
+}) => {
+  const all = page.getByRole('button', { name: 'Tất cả', exact: true });
+  await all.click();
+  await openPool(page);
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+
+  const secondDayActivity = poolId(5);
+  await pointerDrop(
+    page,
+    handle(page, secondDayActivity, 'POOL'),
+    dayList(page, secondDay).getByRole('heading', { name: 'Chưa có nội dung' }),
+  );
+  await expectDayOrder(page, [secondDayActivity], secondDay);
+  await expect(handle(page, secondDayActivity)).toBeFocused();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+
+  const firstDayActivity = poolId(6);
+  await pointerDrop(
+    page,
+    handle(page, firstDayActivity, 'POOL'),
+    card(page, originalIds[0]!),
+    'before',
+  );
+  const draft = await expectDayOrder(page, [firstDayActivity, ...originalIds]);
+  expect(inDay(draft, secondDay).map((activity) => activity.id)).toEqual([secondDayActivity]);
+  expect(inDay(draft, null)).toEqual([]);
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(handle(page, firstDayActivity)).toBeFocused();
+  await page.getByRole('button', { name: 'Đóng danh sách hoạt động' }).click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Fixture: keyboard chooses a later day from the pool in All', async ({ page }) => {
+  const all = page.getByRole('button', { name: 'Tất cả', exact: true });
+  await all.click();
+  await openPool(page);
+  const added = poolId(5);
+  const before = await rawDraft(page);
+  await handle(page, added, 'POOL').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(dayList(page, secondDay)).toHaveAttribute('data-insertion-slot', '0');
+  expect(await rawDraft(page)).toBe(before);
+  await page.keyboard.press('Enter');
+  await expectDayOrder(page, [added], secondDay);
+  await expect(handle(page, added)).toBeFocused();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Fixture: compact planner can drop into a later day from All', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const all = page.getByRole('button', { name: 'Tất cả', exact: true });
+  await all.click();
+  await openPool(page);
+  const added = poolId(5);
+  await pointerDrop(
+    page,
+    handle(page, added, 'POOL'),
+    page.locator(`[data-draft-day-shortcut="${secondDay}"]`),
+  );
+  await expectDayOrder(page, [added], secondDay);
+  await expect(handle(page, added)).toBeFocused();
+  await page.getByRole('button', { name: 'Đóng danh sách hoạt động' }).click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('Fixture: self-drop, Escape and dropping outside the lists do not save or clear any times', async ({
