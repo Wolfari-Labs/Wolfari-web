@@ -4,12 +4,23 @@ import type { TripDetailViewModel } from '../trips/model/trip-detail';
 import { useMembersRepositories } from './repositories/members-context';
 import { useOptionalSessionManager } from '../../app/session-context';
 import { invitationEmailError, type InvitationViewModel } from './model/members';
+
+/** A group code lets up to this many people join with one LINK invitation. */
+const GROUP_LINK_USES = 20;
+/** What a LINK create revealed once: the v2 join code/share page, or the older one-time link. */
+interface RevealedLink {
+  readonly oneTimeLink: string | null;
+  readonly joinCode: string | null;
+  readonly shareLink: string | null;
+  readonly maxUses: number;
+}
 import type { DomainError } from '../../shared/types/result';
 import { Button } from '../../shared/components/Button';
 import { Input } from '../../shared/components/Input';
-import { Select } from '../../shared/components/Select';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { Alert } from '../../shared/components/Alert';
 import { ContentState } from '../../shared/components/ContentState';
+import { Icon } from '../../shared/components/Icon';
 import { invitationErrorMessage, refreshInvitationProjections } from './invitation-feedback';
 import {
   invitationManagementAttempt,
@@ -25,6 +36,14 @@ const labels = {
   REVOKED: 'Đã thu hồi',
   EXPIRED: 'Đã hết hạn',
 };
+type InvitationFilter = InvitationViewModel['status'] | 'ALL';
+const invitationStatusOptions = [
+  { value: 'ALL', label: 'Tất cả' },
+  ...Object.entries(labels).map(([value, label]) => ({
+    value: value as InvitationViewModel['status'],
+    label,
+  })),
+] satisfies { value: InvitationFilter; label: string }[];
 export function InvitationManagement({
   trip,
   active = true,
@@ -47,23 +66,29 @@ export function InvitationManagement({
       ? attempt.intent.email
       : '',
   );
+  const [linkUses, setLinkUses] = useState(() =>
+    attempt?.action === 'create' && attempt.intent.invitationType === 'LINK'
+      ? (attempt.intent.maxUses ?? 1)
+      : 1,
+  );
   const [validation, setValidation] = useState<string>();
-  const [filter, setFilter] = useState<InvitationViewModel['status'] | ''>('');
+  const [filter, setFilter] = useState<InvitationFilter>('ALL');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<DomainError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [link, setLink] = useState<string | null>(null);
+  const [copied, setCopied] = useState<'mã mời' | 'liên kết' | null>(null);
+  const [link, setLink] = useState<RevealedLink | null>(null);
   const [confirm, setConfirm] = useState<InvitationViewModel | null>(null);
   const activeController = useRef<AbortController | null>(null);
   const activeTab = useRef(active);
   activeTab.current = active;
   const canReadInvitations =
     trip.permissions.canRead &&
-    trip.currentMembership.role === 'OWNER' &&
+    (trip.permissions.canInvite === true || trip.currentMembership.role === 'OWNER') &&
     trip.currentMembership.leftAt === null;
   const allowed =
     canReadInvitations &&
-    trip.permissions.canUpdate &&
+    (trip.permissions.canInvite ?? trip.permissions.canUpdate) &&
     trip.archivedAt === null &&
     trip.lifecycle !== 'ARCHIVED';
   useEffect(() => {
@@ -112,7 +137,7 @@ export function InvitationManagement({
         scenario: 'success',
         signal,
         limit: 20,
-        ...(filter ? { status: filter } : {}),
+        ...(filter === 'ALL' ? {} : { status: filter }),
         ...(pageParam ? { cursor: pageParam } : {}),
       });
       if (result.status === 'error') throw result.error;
@@ -162,15 +187,37 @@ export function InvitationManagement({
         ]
       : [];
 
+  function canManageInvitation(item: InvitationViewModel) {
+    return (
+      item.tripId.toLowerCase() === trip.id.toLowerCase() &&
+      (trip.currentMembership.role === 'OWNER' ||
+        item.invitedByUserId?.toLowerCase() === trip.currentMembership.userId.toLowerCase())
+    );
+  }
+  function canExecute(requested: InvitationManagementAttempt) {
+    if (requested.action === 'create') return Boolean(invitation.createInvitation);
+    const target = items.find((item) => item.id === requested.id);
+    return (
+      (trip.currentMembership.role === 'OWNER' || (target && canManageInvitation(target))) &&
+      Boolean(
+        requested.action === 'resend' ? invitation.resendInvitation : invitation.revokeInvitation,
+      )
+    );
+  }
   async function execute(requested: InvitationManagementAttempt) {
-    if (!allowed || activeController.current) return;
+    if (!allowed || activeController.current || !canExecute(requested)) return;
     const controller = new AbortController();
     activeController.current = controller;
     const next = invitationManagementAttempt.acquire(attemptScope, requested);
+    if (!canExecute(next)) {
+      activeController.current = null;
+      return;
+    }
     setAttempt(next);
     setPending(true);
     setError(null);
     setNotice(null);
+    setCopied(null);
     setLink(null);
     setConfirm(null);
     try {
@@ -208,23 +255,23 @@ export function InvitationManagement({
       setAttempt(null);
       if ('oneTimeLink' in result.data) {
         const isLinkCreate = next.action === 'create' && next.intent.invitationType === 'LINK';
-        const canRevealLink = isLinkCreate && activeTab.current;
-        setLink(canRevealLink ? result.data.oneTimeLink : null);
-        setNotice(
-          isLinkCreate
-            ? result.data.oneTimeLink && !activeTab.current
-              ? 'Liên kết một lần đã được tạo khi tab không hoạt động nên đã bị bỏ và không thể hiển thị lại.'
-              : result.data.oneTimeLink
-                ? 'Liên kết chỉ hiển thị lần này. Hãy sao chép trước khi đóng.'
-                : 'Lời mời đã được tạo, nhưng liên kết không được trả lại khi thử lại. Không thể khôi phục liên kết; hãy thu hồi lời mời này trước khi tạo mới.'
-            : 'Yêu cầu gửi lời mời đã được tiếp nhận. Chưa xác nhận thư đã được giao.',
-        );
-      } else
-        setNotice(
-          next.action === 'resend'
-            ? 'Yêu cầu gửi lại đã được tiếp nhận. Liên kết cũ không còn hiệu lực; chưa xác nhận thư đã được giao.'
-            : 'Đã thu hồi lời mời.',
-        );
+        const revealed: RevealedLink = {
+          oneTimeLink: result.data.oneTimeLink,
+          joinCode: result.data.joinCode ?? null,
+          shareLink: result.data.shareLink ?? null,
+          maxUses: result.data.invitation.maxUses ?? 1,
+        };
+        const secret = !!(revealed.oneTimeLink || revealed.joinCode || revealed.shareLink);
+        setLink(isLinkCreate && activeTab.current && secret ? revealed : null);
+        if (isLinkCreate && !secret)
+          setNotice(
+            'Không nhận được liên kết để hiển thị. Hãy thu hồi lời mời này trước khi tạo mới.',
+          );
+        else if (isLinkCreate && !activeTab.current)
+          setNotice(
+            'Liên kết một lần đã được tạo khi tab không hoạt động nên đã bị bỏ và không thể hiển thị lại.',
+          );
+      }
       await refreshInvitationProjections(client, trip.id);
     } catch {
       if (
@@ -258,11 +305,22 @@ export function InvitationManagement({
       intent:
         kind === 'EMAIL'
           ? { ...common, invitationType: 'EMAIL', email: email.trim().toLowerCase() }
-          : { ...common, invitationType: 'LINK' },
+          : {
+              ...common,
+              invitationType: 'LINK',
+              ...(linkUses > 1 ? { maxUses: linkUses } : {}),
+            },
     });
   }
   function version(action: 'revoke' | 'resend', item: InvitationViewModel) {
-    if (attempt) return;
+    if (
+      attempt ||
+      !allowed ||
+      !canManageInvitation(item) ||
+      item.status !== 'PENDING' ||
+      (action === 'resend' && item.invitationType !== 'EMAIL')
+    )
+      return;
     void execute({
       action,
       id: item.id,
@@ -270,6 +328,24 @@ export function InvitationManagement({
     });
   }
   const locked = pending || Boolean(attempt) || Boolean(link) || !allowed || query.isError;
+  function closeRevealedLink() {
+    setLink(null);
+    setCopied(null);
+    setNotice(null);
+  }
+  function copy(value: string, what: NonNullable<typeof copied>) {
+    const manual = `Không thể sao chép tự động. Hãy chọn và sao chép ${what} hiển thị.`;
+    setNotice(null);
+    setCopied(null);
+    if (!navigator.clipboard?.writeText) {
+      setNotice(manual);
+      return;
+    }
+    void navigator.clipboard.writeText(value).then(
+      () => setCopied(what),
+      () => setNotice(manual),
+    );
+  }
   return (
     <div className={styles.workspace}>
       <form
@@ -279,34 +355,60 @@ export function InvitationManagement({
         onSubmit={create}
         data-cp08-primary
       >
-        <h2>Mời thành viên</h2>
-        <p>
-          Người nhận trở thành Member sau khi chấp nhận. Quyền sửa lịch trình và trách nhiệm quỹ
-          được quản lý riêng.
-        </p>
+        <div className={styles.cardHeader}>
+          <span className={styles.iconBadge} aria-hidden="true">
+            <Icon name="userPlus" size={22} />
+          </span>
+          <div>
+            <h2>Mời thành viên</h2>
+            <p>
+              Người nhận tham gia chuyến đi sau khi chấp nhận. Quyền sửa lịch trình và trách nhiệm
+              quỹ không tự đi kèm.
+            </p>
+          </div>
+        </div>
         {!allowed && (
-          <Alert>
-            Chỉ Owner có quyền cập nhật chuyến đi đang hoạt động mới được quản lý lời mời.
-          </Alert>
+          <Alert>Chỉ chủ chuyến của chuyến đi đang hoạt động mới được quản lý lời mời.</Alert>
         )}
-        <Select
+        <DropdownSelect<'EMAIL' | 'LINK'>
           label="Loại lời mời"
           value={kind}
           disabled={locked || Boolean(link)}
-          onChange={(event) => {
-            setKind(event.target.value === 'LINK' ? 'LINK' : 'EMAIL');
+          options={[
+            { value: 'EMAIL', label: 'Qua email' },
+            { value: 'LINK', label: 'Bằng liên kết' },
+          ]}
+          onValueChange={(value) => {
+            setKind(value);
             setValidation(undefined);
           }}
-        >
-          <option value="EMAIL">Qua email</option>
-          <option value="LINK">Bằng liên kết</option>
-        </Select>
+        />
+        {kind === 'LINK' && (
+          <DropdownSelect
+            label="Số người dùng được"
+            value={String(linkUses)}
+            disabled={locked}
+            options={[
+              { value: '1', label: 'Một người (dùng một lần)' },
+              {
+                value: String(GROUP_LINK_USES),
+                label: `Cả nhóm (tối đa ${GROUP_LINK_USES} người)`,
+              },
+            ]}
+            onValueChange={(value) => setLinkUses(value === '1' ? 1 : GROUP_LINK_USES)}
+          />
+        )}
         {kind === 'EMAIL' && (
           <Input
             id="invitation-email"
             label="Email người nhận"
             type="email"
             autoComplete="off"
+            leadingIcon={
+              <span className={styles.fieldChip}>
+                <Icon name="mail" size={18} />
+              </span>
+            }
             value={email}
             error={validation}
             disabled={locked}
@@ -336,76 +438,78 @@ export function InvitationManagement({
           </Alert>
         )}
         {attempt && !pending && (
-          <Button disabled={!allowed} onClick={() => void execute(attempt)}>
+          <Button disabled={!allowed || !canExecute(attempt)} onClick={() => void execute(attempt)}>
             Thử lại cùng yêu cầu
           </Button>
         )}
-        {notice && <Alert live>{notice}</Alert>}
-        {active && link && allowed && (
-          <section className={styles.secret} aria-label="Liên kết một lần">
-            <p>{link}</p>
+        {notice && (
+          <Alert tone="warning" live>
+            {notice}
+          </Alert>
+        )}
+        {active && link && allowed && (link.joinCode || link.shareLink) && (
+          <section className={styles.secret} aria-label="Mã mời và liên kết chia sẻ">
+            <p>Mã mời và liên kết chỉ hiển thị lần này. Hãy sao chép trước khi đóng.</p>
+            <p>
+              {link.maxUses > 1
+                ? `Mã nhóm: tối đa ${link.maxUses} người tham gia.`
+                : 'Mã dùng một lần: một người tham gia.'}
+            </p>
+            {link.joinCode && (
+              <p>
+                Mã mời: <strong>{link.joinCode}</strong>
+              </p>
+            )}
+            {link.shareLink && <p>{link.shareLink}</p>}
             <div className={styles.actions}>
-              <Button
-                onClick={() => {
-                  if (!navigator.clipboard?.writeText) {
-                    setNotice(
-                      'Không thể sao chép tự động. Hãy chọn và sao chép liên kết hiển thị.',
-                    );
-                    return;
-                  }
-                  void navigator.clipboard.writeText(link).then(
-                    () => setNotice('Đã sao chép liên kết.'),
-                    () =>
-                      setNotice(
-                        'Không thể sao chép tự động. Hãy chọn và sao chép liên kết hiển thị.',
-                      ),
-                  );
-                }}
-              >
-                Sao chép liên kết
+              {link.joinCode && (
+                <Button onClick={() => copy(link.joinCode!, 'mã mời')}>
+                  {copied === 'mã mời' ? 'Đã sao chép mã mời.' : 'Sao chép mã mời'}
+                </Button>
+              )}
+              {link.shareLink && (
+                <Button
+                  variant={link.joinCode ? 'outline' : 'primary'}
+                  onClick={() => copy(link.shareLink!, 'liên kết')}
+                >
+                  {copied === 'liên kết' ? 'Đã sao chép liên kết.' : 'Sao chép liên kết'}
+                </Button>
+              )}
+              <Button variant="outline" onClick={closeRevealedLink}>
+                Đóng mã mời
               </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setLink(null);
-                  setNotice('Liên kết đã đóng và không thể hiển thị lại.');
-                }}
-              >
+            </div>
+          </section>
+        )}
+        {active && link && allowed && !link.joinCode && !link.shareLink && link.oneTimeLink && (
+          <section className={styles.secret} aria-label="Liên kết một lần">
+            <p>Liên kết chỉ hiển thị lần này. Hãy sao chép trước khi đóng.</p>
+            <p>{link.oneTimeLink}</p>
+            <div className={styles.actions}>
+              <Button onClick={() => copy(link.oneTimeLink!, 'liên kết')}>
+                {copied === 'liên kết' ? 'Đã sao chép liên kết.' : 'Sao chép liên kết'}
+              </Button>
+              <Button variant="outline" onClick={closeRevealedLink}>
                 Đóng liên kết
               </Button>
             </div>
           </section>
         )}
-        <div className={styles.note}>
-          <h3>Quy tắc lời mời</h3>
-          <p>
-            Chỉ Owner được tạo và thu hồi lời mời. Lời mời qua email cần đúng tài khoản nhận và
-            email đã xác minh.
-          </p>
-        </div>
-        <div className={styles.note} data-tone="member">
-          <h3>Khi chấp nhận</h3>
-          <p>
-            Hệ thống kiểm tra lại lời mời và quyền tham gia. Quyền sửa lịch trình cần được cấp
-            riêng; không tự có trách nhiệm giữ quỹ.
-          </p>
-        </div>
       </form>
       <section className={styles.panel} aria-label="Lời mời hiện có" data-cp08-secondary>
-        <h2>Lời mời</h2>
-        <Select
+        <div className={styles.cardHeader}>
+          <span className={styles.iconBadge} data-tone="amber" aria-hidden="true">
+            <Icon name="clock" size={22} />
+          </span>
+          <h2>Lời mời</h2>
+        </div>
+        <DropdownSelect<InvitationFilter>
           label="Trạng thái lời mời"
           value={filter}
           disabled={pending || !canReadInvitations}
-          onChange={(event) => setFilter(event.target.value as typeof filter)}
-        >
-          <option value="">Tất cả</option>
-          {Object.entries(labels).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
+          options={invitationStatusOptions}
+          onValueChange={setFilter}
+        />
         {!canReadInvitations && <Alert>Bạn không có quyền đọc danh sách lời mời.</Alert>}
         {canReadInvitations && query.isPending && <ContentState state="loading" headingLevel={2} />}
         {canReadInvitations && query.isError && (
@@ -432,34 +536,57 @@ export function InvitationManagement({
         <ul className={styles.list}>
           {items.map((item) => (
             <li className={styles.item} key={item.id}>
+              <span className={styles.itemAvatar} aria-hidden="true">
+                {item.invitationType === 'EMAIL' && item.email ? (
+                  item.email.charAt(0).toLocaleUpperCase('vi')
+                ) : (
+                  <Icon name="share" size={16} />
+                )}
+              </span>
               <strong>
                 {item.invitationType === 'EMAIL' ? item.email : 'Lời mời bằng liên kết'}
               </strong>
-              <span>{labels[item.status]}</span>
-              <span>
+              <span className={styles.itemStatus} data-status={item.status}>
+                {labels[item.status]}
+              </span>
+              {item.invitationType === 'LINK' && item.maxUses != null && (
+                <span className={styles.itemMeta}>
+                  {item.maxUses > 1 ? `Mã nhóm · tối đa ${item.maxUses} người` : 'Dùng một lần'}
+                  {item.useCount != null ? ` · đã dùng ${item.useCount}/${item.maxUses}` : ''}
+                  {item.codeHint ? ` · mã …${item.codeHint}` : ''}
+                </span>
+              )}
+              <span className={styles.itemMeta}>
                 Hết hạn{' '}
                 {new Date(item.expiresAt).toLocaleString('vi-VN', { timeZone: trip.timezone })}
               </span>
-              <div className={styles.actions}>
-                {item.invitationType === 'EMAIL' && (
+              {canManageInvitation(item) && (
+                <div className={styles.actions}>
+                  {item.invitationType === 'EMAIL' && (
+                    <Button
+                      variant="outline"
+                      size="compact"
+                      disabled={locked || item.status !== 'PENDING' || !invitation.resendInvitation}
+                      onClick={() => version('resend', item)}
+                    >
+                      Gửi lại
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
-                    disabled={locked || item.status !== 'PENDING' || !invitation.resendInvitation}
-                    onClick={() => version('resend', item)}
+                    size="compact"
+                    className={styles.revoke}
+                    disabled={locked || item.status !== 'PENDING' || !invitation.revokeInvitation}
+                    onClick={() => {
+                      if (canManageInvitation(item)) setConfirm(item);
+                    }}
                   >
-                    Gửi lại
+                    Thu hồi
                   </Button>
-                )}
-                <Button
-                  variant="outline"
-                  disabled={locked || item.status !== 'PENDING' || !invitation.revokeInvitation}
-                  onClick={() => setConfirm(item)}
-                >
-                  Thu hồi
-                </Button>
-              </div>
-              {confirm?.id === item.id && (
-                <div role="group" aria-label="Xác nhận thu hồi">
+                </div>
+              )}
+              {confirm?.id === item.id && canManageInvitation(item) && (
+                <div className={styles.confirm} role="group" aria-label="Xác nhận thu hồi">
                   <p>Thu hồi lời mời này? Liên kết sẽ không thể sử dụng.</p>
                   <Button disabled={locked} onClick={() => version('revoke', item)}>
                     Xác nhận thu hồi
@@ -481,13 +608,6 @@ export function InvitationManagement({
             Tải thêm lời mời
           </Button>
         )}
-        <div className={styles.note} data-tone="terminal">
-          <h3>Lời mời kết thúc</h3>
-          <p>
-            Lời mời đã chấp nhận, từ chối, hết hạn hoặc thu hồi không thể dùng lại để tham gia. Muốn
-            tham gia lại cần lời mời mới.
-          </p>
-        </div>
       </section>
     </div>
   );

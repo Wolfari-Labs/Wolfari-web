@@ -1,26 +1,24 @@
 import { fork, spawn, execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import {
+import { backendFile, backendRoot as backend, webRoot as web } from './demo-paths.mjs';
+import { snapshot } from './demo1-snapshot.mjs';
+import { redactArtifacts } from './demo1-redact-artifacts.mjs';
+import { verifyOwnedVolumes } from './demo1-ownership.mjs';
+const {
   initEnvironment,
   readEnv,
   apps,
   services,
   appEnvironment,
   databaseUrl,
-} from '../../Wolfari-backend/scripts/config.mjs';
-import { compose, infrastructureCheck } from '../../Wolfari-backend/scripts/infrastructure.mjs';
-import { migrate, migrationFiles } from '../../Wolfari-backend/scripts/migrations.mjs';
-import { createTestPortAllocator } from '../../Wolfari-backend/scripts/test-ports.mjs';
-import { snapshot } from './demo1-snapshot.mjs';
-import { redactArtifacts } from './demo1-redact-artifacts.mjs';
-import { verifyOwnedVolumes } from './demo1-ownership.mjs';
+} = await import(backendFile('scripts/config.mjs'));
+const { compose, infrastructureCheck } = await import(backendFile('scripts/infrastructure.mjs'));
+const { migrate, migrationFiles } = await import(backendFile('scripts/migrations.mjs'));
+const { createTestPortAllocator } = await import(backendFile('scripts/test-ports.mjs'));
 
-const web = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
-  backend = resolve(web, '../Wolfari-backend');
 const runId =
   new Date().toISOString().replace(/\D/g, '').slice(0, 14) + '-' + randomBytes(4).toString('hex');
 const project = 'wolfari-web-demo1-' + runId;
@@ -34,6 +32,9 @@ if (runtimeArg && !['dev', 'preview'].includes(runtimeArg)) throw Error('INVALID
 // Run one runtime in a fresh isolated stack on memory-constrained machines.
 // The default still accepts both; all business assertions remain identical.
 const runtimes = runtimeArg ? [runtimeArg] : ['dev', 'preview'];
+// A scoped live run still uses the same disposable, ownership-checked stack.
+const grepArg = process.argv.find((arg) => arg.startsWith('--grep='))?.slice('--grep='.length);
+if (grepArg === '') throw Error('INVALID_TEST_FILTER');
 const port = createTestPortAllocator(),
   appValues = {},
   children = new Map();
@@ -351,7 +352,7 @@ async function main() {
   for (const runtime of runtimes)
     await run(
       resolve(web, 'node_modules/@playwright/test/cli.js'),
-      ['test', '--config', 'playwright.demo1.config.ts'],
+      ['test', '--config', 'playwright.demo1.config.ts', ...(grepArg ? ['--grep', grepArg] : [])],
       { ...env, WOLFARI_DEMO1_RUNTIME: runtime },
     );
   const finalSource = {

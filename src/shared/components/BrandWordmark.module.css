@@ -1,0 +1,22 @@
+/* Wolfi identity wordmark (168 × 47.9 on the board), drawn 44px tall. */
+.wordmark {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 154px;
+  height: 44px;
+}
+.word {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The star sits on the "i" (152.6 / 2.4 of the board's 168 × 47.9 wordmark). */
+.star {
+  position: absolute;
+  left: 90.8%;
+  top: 5%;
+  width: 9.2%;
+  height: auto;
+  aspect-ratio: 1;
+}

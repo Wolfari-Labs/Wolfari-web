@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { restorePlanCommand, type PlanCommandIntent } from '../model/plan-command-intent';
+import { buildPlanArrangement, type GatewayPlanMove } from '../model/plan-arrangement';
 import type { ActivityViewModel, PlanViewModel, SelectedLocationViewModel } from '../model/plan';
 import type { TripDetailViewModel } from '../../trips/model/trip-detail';
 import { usePlanRepository } from '../repositories/plan-context';
 import { usePlanCommands } from '../hooks/use-plan-commands';
 import { localTimeToIso } from '../model/plan-draft';
-import { localDate, planDays } from '../model/plan-presentation';
+import { activityPlanDay, localDate, planDays } from '../model/plan-presentation';
 import { lastTripDate } from '../../../shared/lib/calendar';
 import { Button } from '../../../shared/components/Button';
 import { Select } from '../../../shared/components/Select';
@@ -201,10 +202,6 @@ function ActivityForm({
             </Button>
           )}
         </div>
-        <p className={styles.scheduleHint}>
-          Chọn ngày không cần giờ; có thể đặt giờ kết thúc vào ngày tiếp theo. Mọi thay đổi chỉ áp
-          dụng cho hoạt động này.
-        </p>
         <Select
           label="Địa điểm"
           value={location}
@@ -325,17 +322,37 @@ export function GatewayPlanPanel({
     RESOURCE_EXHAUSTED: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.',
     FINANCE_OBLIGATION_BLOCKED: 'Thao tác bị chặn bởi trạng thái chuyến đi.',
   };
+  const arrange = async (move: GatewayPlanMove) => {
+    if (!canEdit || locked || editing || confirm) return false;
+    if (
+      move.target.day !== null &&
+      !planDays(trip.startAt, trip.endAt, trip.timezone).includes(move.target.day)
+    )
+      return false;
+    const intent = buildPlanArrangement(plan, trip.timezone, move);
+    return intent ? execute(intent) : false;
+  };
   const move = async (id: string, offset: number) => {
-    if (!canEdit || locked || !repository.reorderActivities) return;
+    // The explicit menu command remains the Gateway reorder contract: submit the
+    // complete permutation and preserve all existing times. Only pointer/keyboard
+    // drag arrangements use the suffix-time reset rules.
+    if (!canEdit || locked || editing || confirm || !repository.reorderActivities) return;
+    const activity = items.find((item) => item.id === id);
+    if (!activity) return;
+    // Swap with the neighbour in the same day so the visible day order changes; the row
+    // menu index/length are measured inside that day group.
+    const dayOf = (item: ActivityViewModel) => activityPlanDay(item, trip.timezone);
+    const day = items.filter((item) => dayOf(item) === dayOf(activity));
+    const neighbour = day[day.indexOf(activity) + offset];
+    if (!neighbour) return;
     const ids = items.map((item) => item.id);
-    const index = ids.indexOf(id),
-      target = index + offset;
-    if (index < 0 || target < 0 || target >= ids.length) return;
+    const index = ids.indexOf(id);
+    const target = ids.indexOf(neighbour.id);
     [ids[index], ids[target]] = [ids[target]!, ids[index]!];
     await execute({ kind: 'reorder', activityIds: ids });
   };
   const feedback = (
-    <div className={styles.feedback}>
+    <div className={styles.feedback} data-plan-version={plan.planVersion}>
       {!canEdit && (
         <Alert>
           Bạn có thể xem lịch trình
@@ -345,8 +362,17 @@ export function GatewayPlanPanel({
           .
         </Alert>
       )}
-      {commands.status === 'success' && <Alert tone="success">Đã lưu thay đổi.</Alert>}
-      {commands.pending && <Alert>Đang lưu thay đổi…</Alert>}
+      {commands.pending && (
+        <Alert>
+          {commands.status === 'pending' ? 'Đang lưu thay đổi…' : 'Đang tải lại lịch trình…'}
+        </Alert>
+      )}
+      {commands.partialFailure && (
+        <Alert tone="warning">
+          Thao tác sắp xếp chưa hoàn tất; một phần thay đổi có thể đã được lưu. Tải lại để đối chiếu
+          trước khi tiếp tục. Nếu kết quả chưa xác định, chỉ thử lại đúng yêu cầu cũ.
+        </Alert>
+      )}
       {!commands.recoveryAvailable && (
         <Alert tone="error">
           Không thể lưu yêu cầu để phục hồi an toàn trong phiên này. Hãy bật bộ nhớ phiên rồi tải
@@ -363,36 +389,32 @@ export function GatewayPlanPanel({
           )}
         </Alert>
       )}
-      <details className={styles.syncDetails}>
-        <summary>Chi tiết đồng bộ</summary>
-        <p>
-          Phiên bản {plan.planVersion}. Đổi thứ tự giữ nguyên giờ. Ngày chưa có giờ cũng được lưu và
-          chia sẻ với thành viên.
-        </p>
-      </details>
     </div>
+  );
+  const reloadAction = (
+    <Button
+      variant="ghost"
+      size="icon"
+      icon={<Icon name="refresh" size={18} />}
+      aria-label="Tải lại lịch trình"
+      title="Tải lại lịch trình"
+      disabled={commands.pending || !!editing || !!confirm}
+      onClick={() => void commands.reconcile()}
+    />
+  );
+  const retryAction = commands.status === 'unknown' && !editing && (
+    <Button
+      disabled={!commands.canRetryUnknown || commands.pending}
+      onClick={async () => {
+        if (await commands.retryUnknown()) close();
+      }}
+    >
+      Thử lại đúng yêu cầu cũ
+    </Button>
   );
   const actions = (
     <>
-      {!editing && (
-        <Button
-          variant="outline"
-          disabled={commands.pending}
-          onClick={() => void commands.reconcile()}
-        >
-          Tải lại để đối chiếu
-        </Button>
-      )}
-      {commands.status === 'unknown' && !editing && (
-        <Button
-          disabled={!commands.canRetryUnknown || commands.pending}
-          onClick={async () => {
-            if (await commands.retryUnknown()) close();
-          }}
-        >
-          Thử lại đúng yêu cầu cũ
-        </Button>
-      )}
+      {' '}
       {canEdit && repository.createActivity && (
         <Button
           icon={<Icon name="plus" />}
@@ -403,7 +425,7 @@ export function GatewayPlanPanel({
             setEditing({ activity: null, version: plan.planVersion });
           }}
         >
-          Thêm hoạt động
+          Tạo hoạt động thủ công
         </Button>
       )}
     </>
@@ -504,7 +526,7 @@ export function GatewayPlanPanel({
         description={
           confirmVersion !== plan.planVersion
             ? 'Dữ liệu đã thay đổi. Hủy và chọn lại hoạt động sau khi đối chiếu.'
-            : `Xóa “${confirm?.title ?? ''}”? Dress Code gắn với hoạt động cũng có thể bị xóa.`
+            : `Xóa “${confirm?.title ?? ''}”? Trang phục gắn với hoạt động cũng có thể bị xóa.`
         }
         confirmLabel="Xác nhận xóa"
         busy={commands.pending}
@@ -522,11 +544,10 @@ export function GatewayPlanPanel({
         disabled={locked || !!editing || !!confirm}
         canEdit={canEdit}
         actions={actions}
+        reloadAction={reloadAction}
+        retryAction={retryAction}
+        showRecovery={Boolean(commands.blocked || commands.error || commands.partialFailure)}
         feedback={feedback}
-        onCreateFromLocation={(location) => {
-          trigger.current = document.activeElement as HTMLElement;
-          setEditing({ activity: null, version: plan.planVersion, suggestedLocation: location });
-        }}
         onEdit={(activity) => {
           trigger.current = document.activeElement as HTMLElement;
           setEditing({ activity, version: plan.planVersion });
@@ -544,23 +565,7 @@ export function GatewayPlanPanel({
           });
         }}
         onMove={(id, offset) => void move(id, offset)}
-        onReorder={(activityIds) => {
-          void execute({ kind: 'reorder', activityIds });
-        }}
-        onDay={(activity, day) => {
-          if (activity.startsAt) {
-            setEditing({
-              activity,
-              targetDay: day === 'POOL' ? '' : day,
-              version: plan.planVersion,
-            });
-          } else
-            void execute({
-              kind: 'update',
-              activityId: activity.id,
-              fields: { startsAt: null, endsAt: null, scheduledDate: day === 'POOL' ? null : day },
-            });
-        }}
+        onArrange={arrange}
       />
     </section>
   );

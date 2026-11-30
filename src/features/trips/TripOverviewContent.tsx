@@ -1,25 +1,37 @@
-import type { ReactNode } from 'react';
-import { TripHero } from './components/TripHero';
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { OverviewHero } from './components/OverviewHero';
+import { OverviewProgress } from './components/OverviewProgress';
+import { OverviewFundSummary } from './components/OverviewFundSummary';
+import { OverviewEmptyFare } from './components/OverviewEmptyFare';
 import { PlanSummary } from '../plan/components/PlanSummary';
 import type { PlanViewModel } from '../plan/model/plan';
 import type { ReadResult } from '../../shared/types/result';
 import type { TripDetailViewModel } from './model/trip-detail';
 import { ContentState } from '../../shared/components/ContentState';
-import itineraryIcon from '../../shared/assets/figma/44c44.svg';
-import weatherIcon from '../../shared/assets/figma/a5eea.svg';
-import fundIcon from '../../shared/assets/figma/d6d19.svg';
-import packingIcon from '../../shared/assets/figma/000f9.svg';
-import styles from './TripOverviewPage.module.css';
+import { paths } from '../../app/route-paths';
+import { localDate, planDays } from '../plan/model/plan-presentation';
+import { Icon, type IconName } from '../../shared/components/Icon';
+import mapArt from '../../shared/assets/figma/trips-plan/overview-map.svg';
+import calendarIcon from '../../shared/assets/figma/trips-plan/calendar.svg';
+import walletIcon from '../../shared/assets/figma/trips-plan/wallet.svg';
+import luggageIcon from '../../shared/assets/figma/trips-plan/luggage.svg';
+import planeIcon from '../../shared/assets/figma/trips-plan/plane.svg';
+import sunIcon from '../../shared/assets/figma/trips-plan/sun.svg';
+import styles from './TripDashboard.module.css';
 
-function Unavailable({ title, icon }: { title: string; icon?: string }) {
+/** Web v2 `D/Icon badge`: a gradient square with a white glyph (decorative). */
+function IconBadge({ icon, tone }: { icon: IconName; tone: 'blue' | 'green' | 'amber' | 'coral' }) {
+  const asset = {
+    calendar: calendarIcon,
+    fund: walletIcon,
+    luggage: luggageIcon,
+    price: planeIcon,
+  }[icon as 'calendar' | 'fund' | 'luggage' | 'price'];
   return (
-    <section className={styles.panel}>
-      <h2>
-        {icon && <img src={icon} alt="" />}
-        {title}
-      </h2>
-      <p className={styles.unavailable}>Chưa khả dụng</p>
-    </section>
+    <span className={styles.badge} data-tone={tone} aria-hidden="true">
+      {asset ? <img src={asset} alt="" /> : <Icon name={icon} size={22} strokeWidth={2} />}
+    </span>
   );
 }
 
@@ -37,7 +49,11 @@ function PackingSummary({
     return <ContentState state="error" error={plan.error} onRetry={onRetry} headingLevel={2} />;
   }
   if (plan.status === 'empty')
-    return <p className={styles.summaryDetail}>Chưa có dữ liệu hành lý.</p>;
+    return (
+      <OverviewProgress percent={null} label="Chưa có dữ liệu hành lý">
+        <p className={styles.summaryDetail}>Chưa có dữ liệu hành lý.</p>
+      </OverviewProgress>
+    );
   const current =
     plan.data.permissions.canRead &&
     plan.data.tripId === trip.id &&
@@ -60,26 +76,17 @@ function PackingSummary({
   const total = plan.data.packingItems.length;
   const completed = plan.data.packingItems.filter((item) => item.status === 'COMPLETED').length;
   return (
-    <>
+    <OverviewProgress
+      percent={total ? Math.round((completed / total) * 100) : null}
+      label={`${completed}/${total} món đã chuẩn bị`}
+    >
       <p className={styles.summaryValue}>
         {completed}/{total} món
       </p>
       <p className={styles.summaryDetail}>
         {total ? `${Math.round((completed / total) * 100)}% đã chuẩn bị` : 'Chưa có món hành lý'}
       </p>
-      {total > 0 && (
-        <div
-          className={styles.progressTrack}
-          role="progressbar"
-          aria-label={`${completed}/${total} món đã chuẩn bị`}
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={completed}
-        >
-          <span style={{ width: `${(completed / total) * 100}%` }} />
-        </div>
-      )}
-    </>
+    </OverviewProgress>
   );
 }
 
@@ -88,71 +95,174 @@ export function TripOverview({
   plan,
   onRetry,
   fundContent,
-  memberFeedback,
   mapContent,
+  memberFeedback,
   fareContent,
+  weatherContent,
 }: {
   trip: TripDetailViewModel;
   plan: ReadResult<PlanViewModel> | { status: 'loading' };
   onRetry: () => void;
   fundContent?: ReactNode;
-  memberFeedback?: ReactNode;
   mapContent?: ReactNode;
+  memberFeedback?: ReactNode;
   fareContent?: ReactNode;
+  weatherContent?: (date: string) => ReactNode;
 }) {
+  const [selectedDay, setSelectedDay] = useState(() => localDate(trip.startAt, trip.timezone));
+  const days = planDays(trip.startAt, trip.endAt, trip.timezone);
+  const dayIndex = days.indexOf(selectedDay);
   return (
     <>
-      <TripHero trip={trip} />
-      {trip.description && <p className={styles.description}>{trip.description}</p>}
+      <OverviewHero
+        trip={trip}
+        dayLabel={dayIndex >= 0 ? `Ngày ${dayIndex + 1}/${days.length}` : undefined}
+      />
+      {trip.description && (
+        <details className={styles.description}>
+          <summary>Giới thiệu chuyến đi</summary>
+          <p>{trip.description}</p>
+        </details>
+      )}
       {memberFeedback && <div className={styles.memberFeedback}>{memberFeedback}</div>}
-      <div className={styles.summaries} data-region="trip-overview-summaries">
-        <section className={styles.panel}>
-          <h2>
-            <img src={itineraryIcon} alt="" />
-            Lịch trình ngày đầu
-          </h2>
-          <PlanSummary trip={trip} result={plan} compact onRetry={onRetry} />
-        </section>
-        <Unavailable title="Thời tiết" icon={weatherIcon} />
-        <section className={styles.panel} data-region="trip-overview-fund">
-          <h2>
-            <img src={fundIcon} alt="" />
-            Ngân sách / Quỹ nhóm
-          </h2>
-          {fundContent ?? <p className={styles.unavailable}>Chưa khả dụng</p>}
-        </section>
-        <section className={styles.panel} data-region="trip-overview-packing">
-          <h2>
-            <img src={packingIcon} alt="" />
-            Tiến độ Packing list
-          </h2>
-          <PackingSummary trip={trip} plan={plan} onRetry={onRetry} />
-        </section>
-      </div>
-      <div className={styles.workspace} data-region="trip-overview-workspace">
-        <section
-          className={`${styles.panel} ${styles.itineraryPanel}`}
-          data-region="trip-overview-itinerary"
-        >
-          <h2>Lịch trình</h2>
-          <PlanSummary trip={trip} result={plan} onRetry={onRetry} />
-        </section>
-        <section className={styles.panel} data-region="trip-overview-map">
-          <h2>Bản đồ hành trình</h2>
-          {mapContent ?? <p>Bản đồ hành trình sẽ xuất hiện khi có dữ liệu địa điểm.</p>}
-        </section>
-        <div className={styles.aside}>
-          <section className={styles.panel} data-region="trip-overview-fare">
-            <h2>Theo dõi giá vé</h2>
-            {fareContent ?? <p className={styles.unavailable}>Chưa khả dụng</p>}
+      <div className={styles.dashboard}>
+        <div className={styles.summaries} data-region="trip-overview-summaries">
+          <section className={`${styles.stat} ${styles.dayCard}`} data-region="trip-overview-day">
+            <Link
+              className={styles.cardLink}
+              to={paths.plan(trip.id)}
+              aria-label="Lịch trình trong ngày"
+            />
+            <div className={styles.statHead}>
+              <IconBadge icon="calendar" tone="blue" />
+              <h2>Lịch trình hôm nay</h2>
+            </div>
+            <div className={styles.cardContent}>
+              <PlanSummary
+                trip={trip}
+                result={plan}
+                compact
+                overview
+                selectedDay={selectedDay}
+                onRetry={onRetry}
+              />
+            </div>
           </section>
-          <div className={styles.postcard} data-region="trip-overview-postcard">
-            <p>
-              Mỗi chuyến đi
-              <br />
-              là một câu chuyện
-            </p>
-          </div>
+          <section className={`${styles.stat} ${styles.fundCard}`} data-region="trip-overview-fund">
+            <Link
+              className={styles.cardLink}
+              to={paths.fund(trip.id)}
+              aria-label="Ngân sách / Quỹ nhóm"
+            />
+            <div className={styles.statHead}>
+              <IconBadge icon="fund" tone="green" />
+              <h2>Quỹ nhóm</h2>
+            </div>
+            <div className={styles.cardContent}>
+              {fundContent ?? <OverviewFundSummary fund={undefined} />}
+            </div>
+          </section>
+          <section
+            className={`${styles.stat} ${styles.packingCard}`}
+            data-region="trip-overview-packing"
+          >
+            <Link
+              className={styles.cardLink}
+              to={paths.packing(trip.id)}
+              aria-label="Tiến độ hành lý"
+            />
+            <div className={styles.statHead}>
+              <IconBadge icon="luggage" tone="amber" />
+              <h2>Hành lý đã sẵn</h2>
+            </div>
+            <div className={styles.cardContent}>
+              <PackingSummary trip={trip} plan={plan} onRetry={onRetry} />
+            </div>
+          </section>
+          <section
+            className={`${styles.stat} ${styles.weatherCard}`}
+            data-region="trip-overview-weather"
+            aria-label={weatherContent ? 'Thời tiết chuyến đi' : 'Thời tiết chưa khả dụng'}
+          >
+            <div className={styles.statHead}>
+              <span className={styles.badge} data-tone="amber" aria-hidden="true">
+                <img src={sunIcon} alt="" />
+              </span>
+              <h2>
+                {weatherContent
+                  ? `Thời tiết ${selectedDay.slice(8)}/${selectedDay.slice(5, 7)}`
+                  : 'Thời tiết hôm nay'}
+              </h2>
+            </div>
+            {weatherContent ? (
+              weatherContent(selectedDay)
+            ) : (
+              <>
+                <p className={styles.weatherValue}>—</p>
+                <span className={styles.weatherUnavailable}>Chưa có dữ liệu</span>
+              </>
+            )}
+          </section>
+        </div>
+        <div className={styles.workspace} data-region="trip-overview-workspace">
+          <section
+            className={`${styles.panel} ${styles.itineraryPanel}`}
+            data-region="trip-overview-itinerary"
+          >
+            <Link className={styles.cardLink} to={paths.plan(trip.id)} aria-label="Lịch trình" />
+            <h2>Lịch trình hôm nay</h2>
+            <PlanSummary
+              trip={trip}
+              result={plan}
+              overview
+              selectedDay={selectedDay}
+              onDayChange={setSelectedDay}
+              onRetry={onRetry}
+            />
+          </section>
+          <section
+            className={`${styles.panel} ${styles.mapPanel} ${mapContent ? '' : styles.illustratedMapPanel}`}
+            data-region="trip-overview-map"
+          >
+            <header className={styles.panelHeading}>
+              <h2>Bản đồ hành trình</h2>
+              <Link
+                className={styles.mapLink}
+                to={paths.map(trip.id)}
+                aria-label="Mở bản đồ địa điểm"
+              >
+                Mở
+              </Link>
+            </header>
+            <div className={styles.mapArtwork}>
+              {mapContent ?? (
+                <>
+                  <img
+                    src={mapArt}
+                    alt="Bản đồ minh họa, không thể hiện lộ trình thực tế của chuyến đi"
+                  />
+                  <span>Minh họa</span>
+                </>
+              )}
+            </div>
+          </section>
+          <aside className={styles.aside} aria-label="Theo dõi giá vé">
+            <section
+              className={`${styles.panel} ${styles.farePanel}`}
+              data-region="trip-overview-fare"
+            >
+              <Link
+                className={styles.cardLink}
+                to={paths.priceWatch(trip.id)}
+                aria-label="Theo dõi giá vé"
+              />
+              <div className={styles.fareTop}>
+                <IconBadge icon="price" tone="coral" />
+                <div className={styles.cardContent}>{fareContent ?? <OverviewEmptyFare />}</div>
+              </div>
+              <h2>Theo dõi giá vé</h2>
+            </section>
+          </aside>
         </div>
       </div>
     </>

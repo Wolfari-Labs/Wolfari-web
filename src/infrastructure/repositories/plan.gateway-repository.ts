@@ -8,6 +8,11 @@ import type { DomainError } from '../../shared/types/result';
 import type { GatewayHttpClient } from '../http/http-client';
 import { toDomainError } from '../http/domain-error';
 import { validCalendarDate } from '../../shared/lib/calendar';
+import { createPreparationRecommendationsRepository } from './preparation-recommendations.gateway-repository';
+import {
+  preparationCapabilities,
+  parsePreparationIntent,
+} from '../../features/plan/model/preparation';
 
 function domainError(error: unknown): DomainError {
   return toDomainError(error);
@@ -150,6 +155,24 @@ function mapPlan(raw: unknown, expectedTripId: string): PlanViewModel {
   }
   return {
     tripId: uuid(data.trip_id),
+    capabilities: Object.fromEntries(
+      preparationCapabilities.map((key) => [
+        key,
+        ![
+          'route_order_request',
+          'route_order_apply',
+          'packing_dress_request',
+          'packing_dress_apply',
+          'schedule_validation',
+        ].includes(key) &&
+          data.capabilities != null &&
+          record(data.capabilities)[
+            ['packing_items_write', 'packing_assignment', 'packing_completion'].includes(key)
+              ? 'packing_write'
+              : key
+          ] === true,
+      ]),
+    ),
     planVersion: number(data.plan_version),
     exportRevision: number(data.export_revision),
     activities: activities.map((value) => {
@@ -192,6 +215,10 @@ function mapPlan(raw: unknown, expectedTripId: string): PlanViewModel {
         publicDescription: text(dressCode.public_description),
         source: source(dressCode.source),
         planVersion: number(dressCode.plan_version),
+        referenceImageAvailable:
+          dressCode.reference_image_available === undefined
+            ? false
+            : bool(dressCode.reference_image_available),
       };
     }),
     packingItems: packingItems.map((value) => {
@@ -248,6 +275,118 @@ export function createGatewayPlanRepository(
       }),
   };
   if (!client) return repository;
+  repository.recommendations = createPreparationRecommendationsRepository(client);
+
+  repository.uploadDressCodeImage = async ({ tripId, file, signal }) => {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const result = await client.write(
+      `/api/v1/trips/${encodeURIComponent(tripId)}/dress-code-images`,
+      { method: 'POST', body: form, signal, includeCredentials: true },
+    );
+    const data = record(result.data);
+    const imageId = uuid(data.image_id);
+    if (
+      data.mime_type !== 'image/jpeg' ||
+      !Number.isInteger(data.size_bytes) ||
+      Number(data.size_bytes) < 1 ||
+      Number(data.size_bytes) > 2 * 1024 * 1024
+    )
+      invalid();
+    return imageId;
+  };
+  repository.dressCodeImage = async ({ tripId, dressCodeId, signal }) => {
+    const result = await client.read(
+      `/api/v1/trips/${encodeURIComponent(tripId)}/dress-codes/${encodeURIComponent(dressCodeId)}/reference-image`,
+      { responseType: 'bytes', signal, includeCredentials: true },
+    );
+    if (
+      !(result.data instanceof ArrayBuffer) ||
+      !result.data.byteLength ||
+      result.contentType?.split(';')[0]?.trim().toLowerCase() !== 'image/jpeg'
+    )
+      invalid();
+    return new Blob([result.data], { type: 'image/jpeg' });
+  };
+
+  repository.mutatePreparation = async ({
+    tripId,
+    expectedPlanVersion,
+    idempotencyKey,
+    intent: input,
+    signal,
+  }) => {
+    const intent = parsePreparationIntent(input);
+    if (!intent)
+      return {
+        status: 'error',
+        error: { code: 'VALIDATION_FAILED', correlationId: null, retryable: false },
+      };
+    const root = `/api/v1/trips/${encodeURIComponent(tripId)}`;
+    const apply = intent.operation === 'recommendation-apply';
+    if (apply && intent.basePlanVersion !== expectedPlanVersion)
+      return {
+        status: 'error',
+        error: { code: 'VERSION_CONFLICT', correlationId: null, retryable: false },
+      };
+    const collection = intent.operation.startsWith('location-')
+      ? 'selected-locations'
+      : intent.operation.startsWith('dress-')
+        ? 'dress-codes'
+        : apply
+          ? 'recommendations'
+          : 'packing-items';
+    const suffix = apply
+      ? '/apply'
+      : intent.operation === 'packing-completion'
+        ? '/completion'
+        : '';
+    const path = `${root}/${collection}${'id' in intent ? `/${encodeURIComponent(intent.id)}` : ''}${suffix}`;
+    const method =
+      apply || intent.operation.endsWith('-create')
+        ? 'POST'
+        : intent.operation.endsWith('-delete')
+          ? 'DELETE'
+          : 'PATCH';
+    const body: Record<string, unknown> = { expected_plan_version: expectedPlanVersion };
+    if ('fields' in intent)
+      for (const [key, value] of Object.entries(intent.fields))
+        body[key.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = value;
+    if (intent.operation === 'packing-assign') body.assigned_member_id = intent.assignedMemberId;
+    if (intent.operation === 'packing-completion') body.status = intent.status;
+    if (apply) {
+      body.selected_item_ids = intent.selectedItemIds;
+      body.apply_request_id = idempotencyKey;
+    }
+    try {
+      const response = await client.write(path, {
+        method,
+        body,
+        signal,
+        includeCredentials: true,
+        ...(apply ? {} : { idempotencyKey }),
+      });
+      if (response.status === 202) invalid();
+      const data = record(response.data);
+      const version = number(apply ? data.applied_plan_version : data.plan_version);
+      if (
+        version <= expectedPlanVersion ||
+        (data.trip_id !== undefined && data.trip_id !== tripId) ||
+        (apply &&
+          (data.recommendation_id !== intent.id || data.apply_request_id !== idempotencyKey)) ||
+        (!apply && 'id' in intent && data.id !== undefined && data.id !== intent.id)
+      )
+        invalid();
+      return {
+        status: 'success',
+        data: { planVersion: version },
+        correlationId: response.correlationId,
+      };
+    } catch (error) {
+      if (signal.aborted) throw signal.reason;
+      return { status: 'error', error: domainError(error) };
+    }
+  };
 
   const command = async <T>(
     path: string,

@@ -1,5 +1,6 @@
+import { chooseDropdownOption } from './helpers/select-dropdown';
 import { StrictMode, useState } from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -9,6 +10,7 @@ import { MembersRepositoryProvider } from '../src/features/members/repositories/
 import { InvitationPage } from '../src/features/members/InvitationPage';
 import { InvitationManagement } from '../src/features/members/InvitationManagement';
 import {
+  PENDING_INVITATION_TTL_MS,
   captureInvitationToken,
   invitationResponseAttempt,
   invitationToken,
@@ -22,6 +24,7 @@ import { createFixtureTripRepository } from '../src/infrastructure/fixtures/trip
 import { previewTripId } from '../src/infrastructure/fixtures/trip-catalog';
 
 const token = `inv1_${'a'.repeat(43)}`;
+const pendingKey = 'wolfari.invitation.pending.v1';
 const preview = {
   id: 'invite',
   tripName: 'Đà Nẵng',
@@ -169,6 +172,7 @@ function PermissionManagement({ trip }: { trip: Awaited<ReturnType<typeof ownerT
 }
 afterEach(() => {
   invitationToken.clear();
+  sessionStorage.clear();
   invitationResponseAttempt.clear();
   invitationManagementAttempt.clear();
   window.history.replaceState(null, '', '/');
@@ -176,7 +180,7 @@ afterEach(() => {
 });
 
 describe('invitation token and response flow', () => {
-  it('scrubs fragment before render, preserves history state, survives StrictMode and never enters Query cache/storage', async () => {
+  it('scrubs fragment before render, preserves history state, survives StrictMode and keeps the secret out of Query cache/localStorage', async () => {
     const storage = vi.spyOn(Storage.prototype, 'setItem');
     capture();
     expect(window.location.hash).toBe('');
@@ -185,7 +189,13 @@ describe('invitation token and response flow', () => {
     await screen.findByRole('button', { name: 'Chấp nhận' });
     expect(invitationToken.read()).toBe(token);
     expect(JSON.stringify(client.getQueryCache().getAll())).not.toContain(token);
-    expect(storage).not.toHaveBeenCalled();
+    // Only the short-lived pending entry in this tab's sessionStorage, never localStorage.
+    expect(storage.mock.calls.map(([key]) => key)).toEqual([pendingKey]);
+    expect(storage.mock.contexts.every((target) => target === sessionStorage)).toBe(true);
+    expect(localStorage.length).toBe(0);
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey)!) as Record<string, unknown>;
+    expect(saved.secret).toBe(token);
+    expect(Number(saved.expires_at) - Date.now()).toBeLessThanOrEqual(PENDING_INVITATION_TTL_MS);
   });
   it('Guest performs no preview, login/register links contain only safe returnTo', async () => {
     capture();
@@ -205,12 +215,14 @@ describe('invitation token and response flow', () => {
     act(() => manager.set('authenticated'));
     await screen.findByRole('button', { name: 'Chấp nhận' });
   });
-  it('missing/reloaded/malformed token tells the user to open the original link', () => {
+  it('offers the join-code form when the token is missing or malformed', () => {
     capture('invalid');
     const repo = repository();
     mount(repo);
-    expect(screen.getByText(/Hãy mở lại liên kết gốc/)).toBeVisible();
+    expect(screen.getByRole('form', { name: 'Nhập mã mời' })).toBeVisible();
+    expect(screen.getByLabelText(/Mã mời/)).toBeVisible();
     expect(repo.previewInvitation).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(pendingKey)).toBeNull();
   });
   it('rejects fragment metadata in addition to the single token', () => {
     window.history.replaceState(null, '', `/invitations#token=${token}&next=%2Ftrips`);
@@ -390,20 +402,20 @@ describe('invitation token and response flow', () => {
     expect(screen.getByLabelText('route')).toHaveTextContent('/invitations');
     expect(await screen.findByRole('button', { name: 'Chấp nhận' })).toBeEnabled();
   });
-  it.each(['RESOURCE_NOT_FOUND', 'STATE_CONFLICT'] as const)(
-    'does not infer a specific reason from %s',
-    async (code) => {
-      capture();
-      const repo = repository();
-      vi.mocked(repo.previewInvitation!).mockResolvedValue({
-        status: 'error',
-        error: { code, correlationId: null, retryable: false },
-      });
-      mount(repo);
-      await screen.findByText(/Lời mời không khả dụng hoặc trạng thái đã thay đổi/);
-      expect(screen.queryByRole('button', { name: 'Chấp nhận' })).not.toBeInTheDocument();
-    },
-  );
+  it.each([
+    ['RESOURCE_NOT_FOUND', /Không tìm thấy lời mời cho tài khoản này/],
+    ['STATE_CONFLICT', /Lời mời không khả dụng hoặc trạng thái đã thay đổi/],
+  ] as const)('explains %s without exposing more than the account hint', async (code, message) => {
+    capture();
+    const repo = repository();
+    vi.mocked(repo.previewInvitation!).mockResolvedValue({
+      status: 'error',
+      error: { code, correlationId: null, retryable: false },
+    });
+    mount(repo);
+    await screen.findByText(message);
+    expect(screen.queryByRole('button', { name: 'Chấp nhận' })).not.toBeInTheDocument();
+  });
   it('returns to the guest login flow when authenticated preview receives 401', async () => {
     capture();
     const repo = repository();
@@ -433,7 +445,7 @@ describe('Owner invitation management', () => {
         }),
       );
       mount(repo, <InvitationManagement trip={trip} />);
-      await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+      await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
       await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
       await screen.findByText(link);
       const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
@@ -464,7 +476,8 @@ describe('Owner invitation management', () => {
     mount(repo, <InvitationManagement trip={trip} />);
     await userEvent.type(screen.getByLabelText('Email người nhận'), ' Guest@Example.COM ');
     await userEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
-    await screen.findByText(/Yêu cầu gửi lời mời đã được tiếp nhận/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gửi lời mời' })).toBeEnabled());
+    expect(screen.queryByText(/Yêu cầu gửi lời mời đã được tiếp nhận/)).not.toBeInTheDocument();
     expect(repo.createInvitation).toHaveBeenCalledWith(
       expect.objectContaining({
         intent: expect.objectContaining({
@@ -482,7 +495,7 @@ describe('Owner invitation management', () => {
       success({ invitation: { ...item, invitationType: 'LINK', email: null }, oneTimeLink: link }),
     );
     const { client } = mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await screen.findByText(link);
     expect(vi.mocked(repo.createInvitation!).mock.calls[0]![0].intent).not.toHaveProperty('email');
@@ -507,7 +520,7 @@ describe('Owner invitation management', () => {
       success({ invitation: { ...item, invitationType: 'LINK', email: null }, oneTimeLink: link }),
     );
     mount(repo, <ActiveManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await screen.findByText(link);
     await userEvent.click(screen.getByRole('button', { name: 'Rời tab' }));
@@ -528,7 +541,7 @@ describe('Owner invitation management', () => {
         }),
     );
     mount(repo, <ActiveManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await userEvent.click(screen.getByRole('button', { name: 'Rời tab' }));
     await act(async () =>
@@ -554,10 +567,10 @@ describe('Owner invitation management', () => {
         }),
       );
     mount(repo, <InvitationManagement trip={trip} />);
-    await userEvent.selectOptions(screen.getByLabelText('Loại lời mời'), 'LINK');
+    await chooseDropdownOption('Loại lời mời', 'Bằng liên kết');
     await userEvent.click(screen.getByRole('button', { name: 'Tạo liên kết' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Thử lại cùng yêu cầu' }));
-    await screen.findByText(/Không thể khôi phục liên kết/);
+    await screen.findByText(/Không nhận được liên kết để hiển thị/);
     const calls = vi.mocked(repo.createInvitation!).mock.calls;
     expect(calls[0]![0].intent).toEqual(calls[1]![0].intent);
   });
@@ -607,7 +620,8 @@ describe('Owner invitation management', () => {
     const first = vi.mocked(repo.createInvitation!).mock.calls[0]![0];
 
     await userEvent.click(screen.getByRole('button', { name: 'Gửi lời mời' }));
-    await screen.findByText(/Yêu cầu gửi lời mời đã được tiếp nhận/);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gửi lời mời' })).toBeEnabled());
+    expect(screen.queryByText(/Yêu cầu gửi lời mời đã được tiếp nhận/)).not.toBeInTheDocument();
     const second = vi.mocked(repo.createInvitation!).mock.calls[1]![0];
     expect(second.intent).toMatchObject({
       invitationType: 'EMAIL',
@@ -656,6 +670,132 @@ describe('Owner invitation management', () => {
     expect(revoke[0]).toBeEnabled();
     expect(revoke[1]).toBeDisabled();
   });
+  it('an invitation editor can manage only their own invitations', async () => {
+    const original = await ownerTrip();
+    const trip = {
+      ...original,
+      currentMembership: { ...original.currentMembership, role: 'MEMBER' as const },
+      permissions: { ...original.permissions, canInvite: true },
+    };
+    const repo = repository();
+    vi.mocked(repo.listInvitations).mockResolvedValue({
+      status: 'ready',
+      data: {
+        items: [
+          { ...item, invitedByUserId: trip.currentMembership.userId },
+          { ...item, id: 'other', email: 'other@example.com', invitedByUserId: 'other-user' },
+          { ...item, id: 'legacy', email: 'legacy@example.com' },
+          { ...item, id: 'null', email: 'null@example.com', invitedByUserId: null },
+        ],
+        nextCursor: null,
+      },
+    });
+    mount(repo, <InvitationManagement trip={trip} />);
+    const ownRow = (await screen.findByText('guest@example.com')).closest('li')!;
+    for (const email of ['other@example.com', 'legacy@example.com', 'null@example.com']) {
+      const row = screen.getByText(email).closest('li')!;
+      expect(within(row).queryByRole('button', { name: 'Gửi lại' })).not.toBeInTheDocument();
+      expect(within(row).queryByRole('button', { name: 'Thu hồi' })).not.toBeInTheDocument();
+    }
+    await userEvent.click(within(ownRow).getByRole('button', { name: 'Gửi lại' }));
+    await waitFor(() =>
+      expect(within(ownRow).getByRole('button', { name: 'Gửi lại' })).toBeEnabled(),
+    );
+    expect(screen.queryByText(/Yêu cầu gửi lại đã được tiếp nhận/)).not.toBeInTheDocument();
+    await userEvent.click(within(ownRow).getByRole('button', { name: 'Thu hồi' }));
+    await userEvent.click(within(ownRow).getByRole('button', { name: 'Xác nhận thu hồi' }));
+    expect(repo.resendInvitation).toHaveBeenCalledTimes(1);
+    expect(repo.revokeInvitation).toHaveBeenCalledTimes(1);
+    expect(repo.revokeInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ invitationId: item.id }),
+    );
+  });
+  it('Owner can manage an invitation created by another user', async () => {
+    const trip = await ownerTrip();
+    const repo = repository();
+    vi.mocked(repo.listInvitations).mockResolvedValue({
+      status: 'ready',
+      data: {
+        items: [{ ...item, invitedByUserId: 'other-user' }],
+        nextCursor: null,
+      },
+    });
+    mount(repo, <InvitationManagement trip={trip} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Gửi lại' }));
+    expect(repo.resendInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ invitationId: item.id }),
+    );
+  });
+  it.each([undefined, null, 'other-user'])(
+    'does not replay an editor attempt without matching target inviter %s',
+    async (invitedByUserId) => {
+      const original = await ownerTrip();
+      const trip = {
+        ...original,
+        currentMembership: { ...original.currentMembership, role: 'MEMBER' as const },
+        permissions: { ...original.permissions, canInvite: true },
+      };
+      const repo = repository();
+      vi.mocked(repo.listInvitations).mockResolvedValue({
+        status: 'ready',
+        data: {
+          items: [{ ...item, ...(invitedByUserId === undefined ? {} : { invitedByUserId }) }],
+          nextCursor: null,
+        },
+      });
+      invitationManagementAttempt.acquire(`${trip.id}:${trip.currentMembership.id}`, {
+        action: 'resend',
+        id: item.id,
+        intent: { expectedVersion: item.version, idempotencyKey: 'retained-resend' },
+      });
+      mount(repo, <InvitationManagement trip={trip} />);
+      await screen.findByText('guest@example.com');
+      const retry = screen.getByRole('button', { name: 'Thử lại cùng yêu cầu' });
+      expect(retry).toBeDisabled();
+      await userEvent.click(retry);
+      expect(repo.resendInvitation).not.toHaveBeenCalled();
+      expect(repo.revokeInvitation).not.toHaveBeenCalled();
+    },
+  );
+  it('waits for the editor target before replaying its exact retained intent', async () => {
+    const original = await ownerTrip();
+    const trip = {
+      ...original,
+      currentMembership: { ...original.currentMembership, role: 'MEMBER' as const },
+      permissions: { ...original.permissions, canInvite: true },
+    };
+    const repo = repository();
+    let load!: (value: Awaited<ReturnType<InvitationRepository['listInvitations']>>) => void;
+    vi.mocked(repo.listInvitations).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          load = resolve;
+        }),
+    );
+    const intent = { expectedVersion: item.version, idempotencyKey: 'retained-own-resend' };
+    invitationManagementAttempt.acquire(`${trip.id}:${trip.currentMembership.id}`, {
+      action: 'resend',
+      id: item.id,
+      intent,
+    });
+    mount(repo, <InvitationManagement trip={trip} />);
+    expect(screen.getByRole('button', { name: 'Thử lại cùng yêu cầu' })).toBeDisabled();
+    await act(async () =>
+      load({
+        status: 'ready',
+        data: {
+          items: [{ ...item, invitedByUserId: trip.currentMembership.userId }],
+          nextCursor: null,
+        },
+      }),
+    );
+    const retry = screen.getByRole('button', { name: 'Thử lại cùng yêu cầu' });
+    await waitFor(() => expect(retry).toBeEnabled());
+    await userEvent.click(retry);
+    expect(repo.resendInvitation).toHaveBeenCalledWith(
+      expect.objectContaining({ invitationId: item.id, intent }),
+    );
+  });
   it('paginates, deduplicates, and resets cursor when filtering', async () => {
     const trip = await ownerTrip();
     const repo = repository();
@@ -672,7 +812,7 @@ describe('Owner invitation management', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Tải thêm lời mời' }));
     await screen.findByText('second@example.com');
     expect(screen.getAllByText('guest@example.com')).toHaveLength(1);
-    await userEvent.selectOptions(screen.getByLabelText('Trạng thái lời mời'), 'REVOKED');
+    await chooseDropdownOption('Trạng thái lời mời', 'Đã thu hồi');
     await waitFor(() =>
       expect(vi.mocked(repo.listInvitations).mock.calls.at(-1)?.[0]).toMatchObject({
         status: 'REVOKED',

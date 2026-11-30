@@ -169,6 +169,7 @@ export function createFixturePlanRepository(
                 publicDescription: null,
                 source: 'MANUAL',
                 planVersion: trip.planVersion,
+                referenceImageAvailable: false,
               },
               {
                 id: 'c0000000-0000-4000-8000-000000000002',
@@ -181,6 +182,7 @@ export function createFixturePlanRepository(
                 publicDescription: null,
                 source: 'MANUAL',
                 planVersion: trip.planVersion,
+                referenceImageAvailable: false,
               },
               {
                 id: 'c0000000-0000-4000-8000-000000000003',
@@ -193,12 +195,22 @@ export function createFixturePlanRepository(
                 publicDescription: 'Mang theo nón và đồ chống nắng.',
                 source: 'DSS',
                 planVersion: trip.planVersion,
+                referenceImageAvailable: false,
               },
             ]
           : [],
         packingItems: seed
           ? [
-              packingItem({ sequence: 1, name: 'Áo khoác mỏng', category: 'Quần áo', status: 'COMPLETED', assignedMemberId: trip.currentMembership.id }),
+              packingItem({
+                sequence: 1,
+                name: 'Áo khoác mỏng',
+                category: 'Quần áo',
+                status: 'COMPLETED',
+                assignedMemberId:
+                  scenario === 'read-only'
+                    ? 'b0000000-0000-4000-8000-000000000002'
+                    : trip.currentMembership.id,
+              }),
               packingItem({ sequence: 2, name: 'Quần dài', category: 'Quần áo', status: 'COMPLETED', assignedMemberId: 'b0000000-0000-4000-8000-000000000002' }),
               packingItem({ sequence: 3, name: 'Đồ ngủ', category: 'Quần áo', status: 'COMPLETED' }),
               packingItem({ sequence: 4, name: 'Áo thun', category: 'Quần áo', status: 'COMPLETED', quantity: '3', unit: 'cái' }),

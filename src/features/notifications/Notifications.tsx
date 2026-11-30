@@ -1,47 +1,35 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useLocation } from 'react-router';
+import { Link } from 'react-router';
 import { useRuntimeServices } from '../../app/gateway-context';
-import { Drawer } from '../../shared/components/Drawer';
-import { Button } from '../../shared/components/Button';
-import { Icon } from '../../shared/components/Icon';
-import { ContentState } from '../../shared/components/ContentState';
+import { paths } from '../../app/route-paths';
+import { WolfariIcon } from '../../shared/brand/WolfariIcon';
 import styles from './Notifications.module.css';
-const Inbox = lazy(() => import('./NotificationInbox'));
 export function Notifications({ actor }: { actor: string }) {
-  const repository = useRuntimeServices()?.notifications,
-    { pathname } = useLocation();
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
+  const repository = useRuntimeServices()?.notifications;
   const dot = useQuery({
     queryKey: ['notifications', actor, 'unread-indicator'],
     queryFn: ({ signal }) => repository!.list(true, null, signal),
     enabled: !!repository,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
   return (
-    <>
-      <Button
-        variant="ghost"
-        size="icon"
-        className={styles.bell}
-        aria-label={dot.data?.items.length ? 'Thông báo · Có tin chưa đọc' : 'Thông báo'}
-        onClick={() => setOpen(true)}
-      >
-        <Icon name="bell" />
-        {!!dot.data?.items.length && <span className={styles.dot} />}
-      </Button>
-      <Drawer open={open} label="Thông báo" side="right" onDismiss={() => setOpen(false)}>
-        {open && (
-          <Suspense fallback={<ContentState state="loading" />}>
-            <Inbox key={actor} actor={actor} onNavigate={() => setOpen(false)} />
-          </Suspense>
-        )}
-      </Drawer>
-    </>
+    <Link
+      to={paths.notifications}
+      className={styles.bell}
+      aria-label={dot.data?.items.length ? 'Thông báo · Có tin chưa đọc' : 'Thông báo'}
+    >
+      <WolfariIcon name="bell" size={20} tone="color" />
+      {/* New unread items stamp the dot once with a single ripple; it never blinks. */}
+      {!!dot.data?.items.length && (
+        <>
+          <span className={styles.ripple} aria-hidden="true" />
+          <span className={styles.dot} />
+        </>
+      )}
+    </Link>
   );
 }

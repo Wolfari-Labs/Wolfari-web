@@ -4,32 +4,36 @@ import { tripListScenarios, type TripListScenario } from './model/trip-list';
 import {
   initialTripFilter,
   selectTrips,
+  type TripDateSort,
   type TripListFilter,
   type TripStatusFilter,
 } from './model/trip-list-query';
 import { TripListHero } from './components/TripListHero';
 import { TripCard } from './components/TripCard';
 import { Input } from '../../shared/components/Input';
+import { DropdownSelect } from '../../shared/components/DropdownSelect';
 import { Select } from '../../shared/components/Select';
 import { Button } from '../../shared/components/Button';
-import { Icon } from '../../shared/components/Icon';
 import { ContentState } from '../../shared/components/ContentState';
 import { Alert } from '../../shared/components/Alert';
 import { uiAssets } from '../../shared/assets/asset-map';
-import roleIcon from '../../shared/assets/figma/2fa29.svg';
-import timeIcon from '../../shared/assets/figma/40d4c.svg';
-import filterIcon from '../../shared/assets/figma/40418.svg';
 import styles from './TripListPage.module.css';
-import { Link } from 'react-router';
-import { paths } from '../../app/route-paths';
+import { useOutletContext } from 'react-router';
+import type { RouteContext } from '../../app/route-context';
 import type { DomainError } from '../../shared/types/result';
 
 const statuses: readonly { value: TripStatusFilter; label: string; mobileLabel: string }[] = [
   { value: 'ALL', label: 'Tất cả', mobileLabel: 'Tất cả' },
-  { value: 'UPCOMING', label: 'Sắp tới', mobileLabel: 'Sắp tới' },
   { value: 'ONGOING', label: 'Đang diễn ra', mobileLabel: 'Đang đi' },
+  { value: 'UPCOMING', label: 'Sắp tới', mobileLabel: 'Sắp tới' },
   { value: 'COMPLETED', label: 'Đã kết thúc', mobileLabel: 'Đã đi' },
   { value: 'ARCHIVED', label: 'Đã lưu trữ', mobileLabel: 'Lưu trữ' },
+];
+
+const sortOptions: readonly { value: TripDateSort; label: string }[] = [
+  { value: 'listed', label: 'Sắp xếp: Mặc định' },
+  { value: 'start-asc', label: 'Ngày khởi hành: Tăng dần' },
+  { value: 'start-desc', label: 'Ngày khởi hành: Giảm dần' },
 ];
 
 function queryError(value: unknown): DomainError {
@@ -48,7 +52,7 @@ function queryError(value: unknown): DomainError {
 export function TripListPage({ previewEnabled = false }: { previewEnabled?: boolean }) {
   const [scenario, setScenario] = useState<TripListScenario>('success');
   const [filter, setFilter] = useState<TripListFilter>(initialTripFilter);
-  const [controlsOpen, setControlsOpen] = useState(false);
+  const viewerName = useOutletContext<RouteContext | undefined>()?.viewer?.fullName ?? null;
   const query = useTripList(scenario);
   const pages = query.data?.pages ?? [];
   const items = Array.from(
@@ -65,75 +69,8 @@ export function TripListPage({ previewEnabled = false }: { previewEnabled?: bool
   const morePages = !!query.hasNextPage;
   return (
     <section className={styles.page} aria-label="Danh sách chuyến đi">
-      <div className={styles.pageArt} aria-hidden="true">
-        <span className={styles.sideClouds} />
-        <span className={styles.watercolorClouds} />
-        <span className={styles.cloudPuffs} />
-        <span className={styles.foliage}>
-          <span />
-          <span />
-        </span>
-        <span className={styles.lowerClouds} />
-      </div>
-      <TripListHero />
+      <TripListHero viewerName={viewerName} />
       <div className={styles.content}>
-        <button
-          className={styles.mobileControlsToggle}
-          aria-expanded={controlsOpen}
-          aria-controls="trip-list-search trip-list-sort"
-          onClick={() => setControlsOpen((open) => !open)}
-        >
-          <img src={uiAssets.search} alt="" />
-          Tìm kiếm và sắp xếp <span aria-hidden="true">{controlsOpen ? '−' : '+'}</span>
-        </button>
-        <div
-          id="trip-list-search"
-          className={`${styles.searchControls} ${controlsOpen ? styles.controlsOpen : ''}`}
-        >
-          <div className={styles.search}>
-            <Input
-              label="Tìm chuyến đi theo tên"
-              type="search"
-              placeholder="Tìm theo tên chuyến đi"
-              value={filter.name}
-              onChange={(event) => setFilter({ ...filter, name: event.target.value })}
-              leadingIcon={<img src={uiAssets.search} alt="" />}
-            />
-          </div>
-          {previewEnabled && (
-            <div className={styles.unavailableFilters}>
-              <button
-                disabled
-                title="Lọc theo vai trò chưa khả dụng"
-                aria-describedby="trip-filter-capability-note"
-              >
-                <img src={roleIcon} alt="" />
-                Vai trò: Tất cả
-                <Icon name="chevron" size={16} />
-              </button>
-              <button
-                disabled
-                title="Lọc theo thời gian chưa khả dụng"
-                aria-describedby="trip-filter-capability-note"
-              >
-                <img src={timeIcon} alt="" />
-                Thời gian
-                <Icon name="chevron" size={16} />
-              </button>
-              <button
-                disabled
-                title="Bộ lọc nâng cao chưa khả dụng"
-                aria-describedby="trip-filter-capability-note"
-              >
-                <img src={filterIcon} alt="" />
-                Bộ lọc
-              </button>
-              <span id="trip-filter-capability-note" className={styles.srOnly}>
-                Các bộ lọc này hiện chưa khả dụng.
-              </span>
-            </div>
-          )}
-        </div>
         <div className={styles.toolbar}>
           <div className={styles.statuses} role="group" aria-label="Trạng thái chuyến đi">
             {statuses.map((status) => (
@@ -149,23 +86,26 @@ export function TripListPage({ previewEnabled = false }: { previewEnabled?: bool
               </button>
             ))}
           </div>
-          <div
-            id="trip-list-sort"
-            className={`${styles.sort} ${controlsOpen ? styles.controlsOpen : ''}`}
-          >
-            <Select
+          <div className={styles.tools}>
+            <div className={styles.search}>
+              <Input
+                label="Tìm chuyến đi theo tên"
+                type="search"
+                placeholder="Tìm theo tên chuyến đi"
+                value={filter.name}
+                onChange={(event) => setFilter({ ...filter, name: event.target.value })}
+                leadingIcon={<img src={uiAssets.search} alt="" />}
+              />
+            </div>
+            <DropdownSelect
               label="Sắp xếp chuyến đi"
+              menuLabel="Thứ tự chuyến đi"
+              labelHidden
+              compact
+              options={sortOptions}
               value={filter.sort}
-              onChange={(event) => {
-                const sort = event.target.value;
-                if (sort === 'listed' || sort === 'start-asc' || sort === 'start-desc')
-                  setFilter({ ...filter, sort });
-              }}
-            >
-              <option value="listed">Sắp xếp: Mặc định</option>
-              <option value="start-asc">Ngày khởi hành: Tăng dần</option>
-              <option value="start-desc">Ngày khởi hành: Giảm dần</option>
-            </Select>
+              onValueChange={(sort) => setFilter((current) => ({ ...current, sort }))}
+            />
           </div>
         </div>
         {readSucceeded && morePages && (
@@ -219,7 +159,11 @@ export function TripListPage({ previewEnabled = false }: { previewEnabled?: bool
                   : 'Thử một tên hoặc trạng thái khác để tìm hành trình của bạn.'}
             </p>
             {(filter.name !== '' || filter.status !== 'ALL' || filter.sort !== 'listed') && (
-              <Button variant="outline" onClick={() => setFilter(initialTripFilter)}>
+              <Button
+                variant="outline"
+                className={styles.clearFilters}
+                onClick={() => setFilter(initialTripFilter)}
+              >
                 Xóa bộ lọc
               </Button>
             )}
@@ -230,8 +174,8 @@ export function TripListPage({ previewEnabled = false }: { previewEnabled?: bool
               {visible.length} chuyến đi đang hiển thị
             </p>
             <div className={styles.grid}>
-              {visible.map((trip, index) => (
-                <TripCard key={trip.id} trip={trip} featured={index === 0} />
+              {visible.map((trip) => (
+                <TripCard key={trip.id} trip={trip} />
               ))}
             </div>
           </>
@@ -256,9 +200,6 @@ export function TripListPage({ previewEnabled = false }: { previewEnabled?: bool
             onRetry={() => void query.fetchNextPage()}
           />
         )}
-        <Link className={styles.mobileCreate} to={paths.newTrip}>
-          + Tạo một hành trình mới
-        </Link>
         {previewEnabled && (
           <details className={`${styles.preview} preview`} data-preview="trip-list">
             <summary>Trip List preview · Dữ liệu minh họa</summary>

@@ -1,0 +1,150 @@
+﻿.workspace,
+.sectionStack:not([hidden]),
+.general {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.workspace h2,
+.workspace h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font: 800 16px/24px var(--v2-font);
+}
+
+.workspace p,
+.inlineForm p {
+  margin-block: 0;
+}
+
+.panel {
+  min-width: 0;
+  margin-block: 16px;
+}
+
+.workspace .panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sectionStack > .panel + .panel {
+  padding-top: 18px;
+  border-top: 1px solid var(--v2-track);
+}
+
+.panel > button,
+.sectionStack > button {
+  justify-self: start;
+}
+
+.panelHeader,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.panelHeader {
+  justify-content: space-between;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0;
+}
+
+.fields > div {
+  min-width: 0;
+}
+
+.fields dt {
+  color: var(--v2-ink);
+  font: 700 14px/20px var(--v2-font);
+}
+
+.fields dd {
+  display: flex;
+  align-items: center;
+  width: 60%;
+  min-width: min(100%, 210px);
+  min-height: 42px;
+  margin: 4px 0 0;
+  padding: 6px 12px;
+  border: 1px solid #c2d2e9;
+  border-radius: 12px;
+  background: #f1f6fc;
+  color: #293b5d;
+  font: 600 16px/22px var(--v2-font);
+  overflow-wrap: anywhere;
+}
+
+.workspace .panel > ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.workspace .panel > ul > li,
+.workspace .panel > ul > li:nth-child(odd) {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid var(--v2-track);
+  border-radius: 0;
+  background: transparent;
+}
+
+.workspace .panel > ul > li > button {
+  justify-self: start;
+}
+
+.workspace .panel > ul:empty {
+  display: none;
+}
+
+.inlineForm {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding-block: 16px;
+  border-top: 1px solid var(--v2-track);
+  color: var(--v2-ink);
+  font-family: var(--v2-font);
+}
+
+.inlineForm h2,
+.inlineForm h3 {
+  margin: 0;
+  font: 800 17px/24px var(--v2-font);
+}
+
+.inlineForm[data-create] {
+  width: min(100%, 680px);
+  padding: 18px;
+  border: 1px solid #cbdcf9;
+  border-radius: 14px;
+  background: var(--v2-white);
+}
+
+.inlineForm form {
+  width: 100%;
+  max-width: 680px;
+}
+
+.inlineForm form fieldset {
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}

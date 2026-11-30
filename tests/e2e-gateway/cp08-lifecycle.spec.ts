@@ -41,7 +41,8 @@ test('HTTP mock: Owner removal stays pending until operation confirmation and ke
   await page.goto(`/trips/${ownerTripId}/members`);
   const region = page.getByRole('region', { name: 'Danh sách thành viên' });
   await expect(region.getByText('Member Gateway', { exact: true })).toBeVisible();
-  await region.getByRole('button', { name: 'Xóa thành viên · Member Gateway' }).click();
+  await region.getByRole('button', { name: 'Thao tác thành viên · Member Gateway' }).click();
+  await page.getByRole('menuitem', { name: 'Xóa thành viên', exact: true }).click();
   await page.getByRole('textbox', { name: 'Lý do rời/xóa' }).fill('Không còn tham gia chuyến đi');
   await page.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
 
@@ -49,15 +50,16 @@ test('HTTP mock: Owner removal stays pending until operation confirmation and ke
   await expect(status.getByText('Đang xử lý. Vui lòng chờ xác nhận.')).toBeVisible();
   await expect(region.getByText('Member Gateway', { exact: true })).toBeVisible();
   await expect(
-    region.getByRole('button', { name: 'Xóa thành viên · Member Gateway' }),
+    region.getByRole('button', { name: 'Thao tác thành viên · Member Gateway' }),
   ).toBeDisabled();
   await page.getByRole('button', { name: 'Lời mời', exact: true }).click();
   await expect(status).toBeVisible();
   expect(writes).toHaveLength(1);
 
+  await expect(status.getByRole('button', { name: 'Kiểm tra lại kết quả' })).toHaveCount(0);
   operationState = 'SUCCEEDED';
-  await status.getByRole('button', { name: 'Kiểm tra lại kết quả' }).click();
-  await expect(status.getByText('Đã hoàn tất thao tác.')).toBeVisible();
+  await page.getByRole('button', { name: 'Tải lại quyền và thành viên' }).click();
+  await expect(status).toHaveCount(0);
   await page.getByRole('button', { name: 'Thành viên', exact: true }).click();
   // The mock's member projection remains stale. The UI must not remove its row optimistically.
   await expect(region.getByText('Member Gateway', { exact: true })).toBeVisible();
@@ -67,7 +69,7 @@ test('HTTP mock: Owner removal stays pending until operation confirmation and ke
   );
 });
 
-test('HTTP mock: Member leave keeps the same intent after unknown outcome and exposes confirmed result after access loss', async ({
+test('HTTP mock: Member leave keeps the same intent after unknown outcome and refreshes access after confirmation', async ({
   page,
   gateway,
 }) => {
@@ -128,9 +130,7 @@ test('HTTP mock: Member leave keeps the same intent after unknown outcome and ex
   await page.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
 
   const status = page.getByRole('region', { name: 'Kết quả thao tác' });
-  await expect(
-    status.getByText('Chưa xác nhận được kết quả. Kiểm tra lại hoặc gửi lại đúng yêu cầu.'),
-  ).toBeVisible();
+  await expect(status.getByText(/Chưa xác nhận được kết quả/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Rời chuyến đi', exact: true })).toBeDisabled();
   await status.getByRole('button', { name: 'Gửi lại đúng yêu cầu' }).click();
   await expect(
@@ -141,13 +141,8 @@ test('HTTP mock: Member leave keeps the same intent after unknown outcome and ex
 
   operationState = 'SUCCEEDED';
   confirmed = true;
-  await status.getByRole('button', { name: 'Kiểm tra lại kết quả' }).click();
-  await expect(status.getByText('Đã hoàn tất thao tác.')).toBeVisible();
-  await expect(
-    page.getByText(
-      'Thao tác đã gửi vẫn có thể kiểm tra kết quả ở phía trên sau khi rời chuyến đi.',
-    ),
-  ).toBeVisible();
+  await page.getByRole('button', { name: 'Tải lại quyền và thành viên' }).click();
+  await expect(status).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Về danh sách chuyến đi' })).toBeVisible();
   expect(writes).toHaveLength(2);
 });

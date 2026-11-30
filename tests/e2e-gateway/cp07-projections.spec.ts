@@ -109,15 +109,21 @@ test('CP07 Map reads only saved locations and filters scheduled/unscheduled loca
   const map = page.locator('[data-flow="gateway-map-read"]');
   await expect(map.getByText('Bãi biển Mỹ Khê', { exact: true }).first()).toBeVisible();
   await expect(map.getByText('Ngũ Hành Sơn', { exact: true }).first()).toBeVisible();
-  await expect(map.getByText('Bản đồ nền chưa khả dụng')).toBeVisible();
-  await map.getByRole('button', { name: 'Trong lịch', exact: true }).click();
+  // No browser key: the notice; with one (demo machine): the rendered Leaflet map.
+  await expect(
+    map.getByText('Bản đồ nền chưa khả dụng').or(map.locator('.leaflet-container')),
+  ).toBeVisible();
+  await map.getByRole('button', { name: /^Trong lịch \(/ }).click();
   await expect(map.getByRole('button', { name: /Bãi biển Mỹ Khê/ })).toBeVisible();
   await expect(map.getByRole('button', { name: /Ngũ Hành Sơn/ })).toHaveCount(0);
-  await map.getByRole('button', { name: 'Chưa xếp', exact: true }).click();
+  await map.getByRole('button', { name: /^Chưa xếp \(/ }).click();
   await expect(map.getByRole('button', { name: /Ngũ Hành Sơn/ })).toBeVisible();
   await expect(map.getByRole('button', { name: /Bãi biển Mỹ Khê/ })).toHaveCount(0);
-  await expect(map.getByText('Chưa có tọa độ hợp lệ')).toBeVisible();
-  await expect(map.getByRole('button', { name: /Lưu|Thêm địa điểm|Bỏ chọn/ })).toHaveCount(0);
+  await expect(
+    map.getByRole('article', { name: 'Đang chọn Ngũ Hành Sơn' }).getByText('Chưa có tọa độ hợp lệ'),
+  ).toBeVisible();
+  // Approved provider integration adds explicit writes; browsing/filtering still issues none.
+  await expect(map.getByRole('button', { name: 'Đặt pin thủ công' })).toBeVisible();
   expect(tripWrites(gateway)).toEqual([]);
 });
 
@@ -132,6 +138,7 @@ test('CP07 Dress projects real scope/description and local scope filter without 
         id: '88888888-1111-4111-8111-111111111111',
         trip_id: tripId,
         scope_type: 'TRIP',
+        reference_image_available: false,
         plan_date: null,
         activity_id: null,
         label: 'Trang phục thoáng mát',
@@ -144,6 +151,7 @@ test('CP07 Dress projects real scope/description and local scope filter without 
         id: '88888888-2222-4222-8222-222222222222',
         trip_id: tripId,
         scope_type: 'DAY',
+        reference_image_available: false,
         plan_date: '2026-11-02',
         activity_id: null,
         label: 'Áo chống nắng',
@@ -156,6 +164,7 @@ test('CP07 Dress projects real scope/description and local scope filter without 
         id: '88888888-3333-4333-8333-333333333333',
         trip_id: tripId,
         scope_type: 'ACTIVITY',
+        reference_image_available: false,
         plan_date: null,
         activity_id: activityId,
         label: 'Giày đi bộ',
@@ -245,7 +254,7 @@ test('CP07 empty Map/Dress/Packing remain readable and issue no writes', async (
 }) => {
   await login(page);
   for (const [path, emptyText] of [
-    ['map', /Chuyến đi chưa có địa điểm/],
+    ['map', /Không có địa điểm phù hợp/],
     ['dress-code', /Chưa có hướng dẫn trang phục/],
     ['packing', /Chưa có hành lý đã lưu/],
   ] as const) {
@@ -256,6 +265,7 @@ test('CP07 empty Map/Dress/Packing remain readable and issue no writes', async (
 });
 
 const loadingRows: Partial<PlanRows> = {
+  activities: [{ ...activity(), scheduled_date: '2026-11-01' }],
   selected_locations: [selectedLocation(locationId, 'Bãi biển Mỹ Khê', false)],
   dress_codes: [
     {
@@ -292,6 +302,7 @@ const loadingRows: Partial<PlanRows> = {
 };
 
 for (const { path, flow, savedText } of [
+  { path: 'plan', flow: 'plan-server', savedText: 'Đi bộ sáng' },
   { path: 'map', flow: 'gateway-map-read', savedText: 'Bãi biển Mỹ Khê' },
   { path: 'dress-code', flow: 'gateway-dress-read', savedText: 'Trang phục thoáng mát' },
   { path: 'packing', flow: 'packing-read', savedText: 'Áo mưa' },

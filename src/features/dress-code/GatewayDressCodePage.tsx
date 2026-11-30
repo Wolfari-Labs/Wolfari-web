@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { paths } from '../../app/route-paths';
+import { useParams } from 'react-router';
 import { Button } from '../../shared/components/Button';
 import { CapabilityNote } from '../../shared/components/CapabilityNote';
 import { TripPlanBoundary } from '../plan/components/TripPlanBoundary';
@@ -9,6 +8,10 @@ import type { DressCodeViewModel } from '../plan/model/plan';
 import { TripHero } from '../trips/components/TripHero';
 import { groupDressCodes } from './dress-code';
 import styles from './GatewayDressCodePage.module.css';
+import { PreparationActions, PreparationStatus } from '../plan/components/PreparationActions';
+import { PreparationSuggestions } from '../plan/components/PreparationSuggestions';
+import { DressCodeReferenceImage } from './DressCodeReferenceImage';
+import { activePlan } from '../plan/model/preparation';
 
 type DressFilter = 'ALL' | DressCodeViewModel['scopeType'];
 const filters: readonly { value: DressFilter; label: string }[] = [
@@ -41,16 +44,11 @@ export function GatewayDressCodePage() {
 
   return (
     <section className={styles.page} data-flow="gateway-dress-read">
-      <nav className={styles.breadcrumb} aria-label="Đường dẫn">
-        <Link to={paths.trip(tripId)}>Tổng quan chuyến đi</Link>
-        <span aria-hidden="true">›</span>
-        <span>Dress code</span>
-      </nav>
       {data && <TripHero trip={data.trip} variant="landscape" />}
       <TripPlanBoundary state={snapshot.state} onRetry={snapshot.retry}>
         {data && (
           <>
-            <h1 className={styles.visuallyHidden}>Dress code</h1>
+            <PreparationStatus trip={data.trip} plan={data.plan} refresh={snapshot.retry} />
             {snapshot.refreshFailed && (
               <CapabilityNote tone="warning">
                 Chưa tải được dữ liệu mới. Hướng dẫn đang hiển thị bản đã xem trước đó.
@@ -59,17 +57,39 @@ export function GatewayDressCodePage() {
                 </Button>
               </CapabilityNote>
             )}
-            <div className={styles.filters} role="group" aria-label="Lọc phạm vi dress code">
-              {filters.map(({ value, label }) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className={styles.toolbar}>
+              <div className={styles.filters} role="group" aria-label="Lọc phạm vi trang phục">
+                {filters.map(({ value, label }) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={filter === value}
+                    onClick={() => setFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <PreparationSuggestions
+                key={`${tripId}:${data.trip.currentMembership.userId}`}
+                type="DRESS_CODE"
+                trip={data.trip}
+                plan={data.plan}
+                refresh={snapshot.retry}
+              />
+              {data.plan.capabilities?.dress_codes_write &&
+              data.plan.permissions.canEdit &&
+              activePlan(data.trip) ? (
+                <PreparationActions
+                  module="dress"
+                  dressControls
+                  trip={data.trip}
+                  plan={data.plan}
+                  refresh={snapshot.retry}
+                />
+              ) : (
+                <span className={styles.badge}>Chỉ xem</span>
+              )}
             </div>
             <div className={styles.content}>
               <section className={styles.cards} aria-label="Hướng dẫn trang phục đã lưu">
@@ -81,17 +101,27 @@ export function GatewayDressCodePage() {
                         {group.items.map((item) => (
                           <article key={item.id} className={styles.card}>
                             <header className={styles.cardHeader}>
-                            <h3>{item.label}</h3>
+                              <h3>{item.label}</h3>
                               <span>{scopeLabel(item)}</span>
+                              <PreparationActions
+                                module="dress"
+                                dressControls
+                                item={item}
+                                trip={data.trip}
+                                plan={data.plan}
+                                refresh={snapshot.retry}
+                              />
                             </header>
-                            <div className={styles.noArtwork} role="note">
-                              Chưa có ảnh minh họa riêng cho hướng dẫn này
-                            </div>
                             <p>
                               {item.description ??
                                 item.publicDescription ??
                                 'Chưa có mô tả trang phục.'}
                             </p>
+                            <DressCodeReferenceImage
+                              tripId={item.tripId}
+                              dressCodeId={item.id}
+                              available={item.referenceImageAvailable}
+                            />
                             <dl>
                               <div>
                                 <dt>Phạm vi</dt>
@@ -128,18 +158,6 @@ export function GatewayDressCodePage() {
                   </div>
                 )}
               </section>
-              <aside className={styles.readOnlyPanel} aria-label="Khả năng Dress code">
-                <h2>Tạo / Chỉnh sửa bộ phối</h2>
-                <p className={styles.badge}>Chỉ xem</p>
-                <p>
-                  Trang này hiển thị hướng dẫn đã lưu trong kế hoạch. Thêm, sửa, tải ảnh và áp dụng
-                  gợi ý chưa khả dụng trong chế độ này.
-                </p>
-                <p>
-                  Ảnh phối đồ và bảng màu trong bản thiết kế là hình minh họa, chưa gắn với từng
-                  hướng dẫn đã lưu.
-                </p>
-              </aside>
             </div>
           </>
         )}

@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router';
+import { useEffect, useMemo, useState } from 'react';
+import { useOutletContext, useParams } from 'react-router';
 import type { RouteContext } from '../../app/route-context';
-import { paths } from '../../app/route-paths';
-import { CapabilityNote } from '../../shared/components/CapabilityNote';
 import { Select } from '../../shared/components/Select';
 import { Button } from '../../shared/components/Button';
+import { Icon } from '../../shared/components/Icon';
+import { Drawer } from '../../shared/components/Drawer';
+import { ActionMenu, ConfirmDialog } from '../../shared/components/Ui';
+import { TripHero } from '../trips/components/TripHero';
 import { TripPlanBoundary } from '../plan/components/TripPlanBoundary';
 import { useTripPlanSnapshot } from '../plan/hooks/use-trip-plan-snapshot';
 import { planScenarios, type DressCodeViewModel, type PlanScenario } from '../plan/model/plan';
@@ -20,11 +22,10 @@ import beachSwatch3 from '../../shared/assets/figma/7e261.svg';
 import eveningSwatch1 from '../../shared/assets/figma/87080.svg';
 import eveningSwatch2 from '../../shared/assets/figma/85af1.svg';
 import eveningSwatch3 from '../../shared/assets/figma/41300.svg';
-import tripLandscape from '../../shared/assets/figma/bd989.svg';
-import tripLandscapeForeground from '../../shared/assets/figma/25ff8.svg';
-import sendIcon from '../../shared/assets/figma/ac8db.svg';
-import officialLogo from '../../shared/assets/figma/44363.png';
+import officialLogo from '../../shared/assets/wolfi/wolfari-wordmark.webp';
 import { GatewayDressCodePage } from './GatewayDressCodePage';
+import { activePlan, validDressWrite } from '../plan/model/preparation';
+import { planDays } from '../plan/model/plan-presentation';
 
 type DressScope = 'ALL' | 'DAY' | 'ACTIVITY';
 
@@ -36,20 +37,10 @@ const scopeLabels: Record<DressScope, string> = {
 
 const tags = ['Tắm biển', 'Tham quan', 'Ăn uống'];
 
-function formatDate(value: string | null | undefined) {
-  if (!value) return '--/--/----';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
-  return new Intl.DateTimeFormat('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(date);
-}
-
-function tripTitle(name: string) {
-  const destination = name.split(' – ')[0]?.trim() || name;
-  return `${destination} 3N2Đ`;
+/** `2026-09-22` → `22/09/2026` (date-only values; no timezone shift). */
+function displayPlanDate(value: string) {
+  const [year, month, day] = value.split('-');
+  return year && month && day ? `${day}/${month}/${year}` : value;
 }
 
 function sourceLabel(source: DressCodeViewModel['source']) {
@@ -89,32 +80,59 @@ function DraftField({
   );
 }
 
-function OutfitCard({ item, index }: { item: DressCodeViewModel; index: number }) {
+function OutfitCard({
+  item,
+  index,
+  previewOnly,
+  onEdit,
+  onDelete,
+}: {
+  item: DressCodeViewModel;
+  index: number;
+  previewOnly: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const isEvening = index % 2 === 1;
-  const title =
-    item.scopeType === 'TRIP'
-      ? 'Dạo biển'
-      : item.scopeType === 'DAY'
-        ? 'Dạo phố buổi tối'
-        : item.label;
+  const title = item.label;
   const artwork = isEvening ? eveningOutfit : beachOutfit;
   const mobileArtwork = isEvening ? mobileEveningOutfit : mobileBeachOutfit;
   const swatches = isEvening
     ? [eveningSwatch1, eveningSwatch2, eveningSwatch3]
     : [beachSwatch1, beachSwatch2, beachSwatch3];
   return (
-    <article className={styles.card} aria-label={title}>
+    <article className={styles.card} aria-label={title} data-tone={isEvening ? 'evening' : 'day'}>
       <div className={styles.cardHeader}>
         <h3>{title}</h3>
-        <span className={styles.cardBadge}>{isEvening ? 'Gợi ý' : 'Cả chuyến'}</span>
+        <span className={styles.cardBadge}>
+          {previewOnly
+            ? 'Bản xem trước'
+            : item.source === 'DSS'
+              ? 'Gợi ý'
+              : item.scopeType === 'TRIP'
+                ? 'Cả chuyến'
+                : item.scopeType === 'DAY'
+                  ? 'Theo ngày'
+                  : 'Theo hoạt động'}
+        </span>
+        <ActionMenu
+          label={`Thao tác ${title}`}
+          icon={<Icon name="moreVertical" />}
+          items={[
+            { label: 'Chỉnh sửa', action: onEdit },
+            { label: 'Xóa', danger: true, action: onDelete },
+          ]}
+        />
       </div>
       <picture className={styles.artwork}>
         <source media="(max-width: 768px)" srcSet={mobileArtwork} />
         <img src={artwork} alt="Minh họa phối trang phục" />
       </picture>
+      <span className={styles.artworkBadge} aria-hidden="true">
+        <Icon name="dress" size={22} />
+      </span>
       <div className={styles.palette}>
-        <span>Minh họa</span>
-        <div aria-label="Bảng màu minh họa">
+        <div role="img" aria-label="Bảng màu gợi ý">
           {swatches.map((swatch) => (
             <img key={swatch} src={swatch} alt="" />
           ))}
@@ -127,21 +145,17 @@ function OutfitCard({ item, index }: { item: DressCodeViewModel; index: number }
         ))}
       </div>
       <div className={styles.suggestion}>
-        <strong>{sourceLabel(item.source)}</strong>
+        <span className={styles.suggestionIcon} aria-hidden="true">
+          <Icon name={isEvening ? 'sparkles' : 'sun'} size={18} />
+        </span>
+        <strong>{previewOnly ? 'Đã thêm trong bản xem trước' : sourceLabel(item.source)}</strong>
         <p>
           {item.description ??
             item.publicDescription ??
             'Trang phục thoải mái, phù hợp hoạt động và thời tiết.'}
         </p>
         {item.source === 'DSS' && <small>Nguồn: Gợi ý đã lưu trước đây</small>}
-        {isEvening && (
-          <small>
-            Hoạt động: Ăn tối · {item.planDate ?? '12/10/2026'}
-            <br />
-            Nguồn: Mẫu du lịch · 10/10, 09:00
-          </small>
-        )}
-        {!isEvening && item.label !== title && <small>{item.label}</small>}
+        {item.planDate && <small>Ngày: {displayPlanDate(item.planDate)}</small>}
       </div>
     </article>
   );
@@ -156,26 +170,76 @@ function PreviewDressCodePage() {
   const { previewEnabled } = useOutletContext<RouteContext>();
   const [scenario, setScenario] = useState<PlanScenario>('success');
   const [scope, setScope] = useState<DressScope>('ALL');
+  const [items, setItems] = useState<DressCodeViewModel[]>([]);
+  const [previewOnlyIds, setPreviewOnlyIds] = useState<Set<string>>(new Set());
+  const [drawerItem, setDrawerItem] = useState<DressCodeViewModel | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [deleting, setDeleting] = useState<DressCodeViewModel | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
-  const [draftDescription, setDraftDescription] = useState(
-    'Trang phục thoải mái, phù hợp hoạt động và thời tiết.',
-  );
-  const [draftChecked, setDraftChecked] = useState(false);
+  const [draftDescription, setDraftDescription] = useState('');
+  const [draftScope, setDraftScope] = useState<DressCodeViewModel['scopeType']>('DAY');
+  const [draftDate, setDraftDate] = useState(''),
+    [draftActivity, setDraftActivity] = useState('');
+  const [draftError, setDraftError] = useState('');
   const snapshot = useTripPlanSnapshot(tripId, scenario);
   const data = snapshot.state.status === 'ready' ? snapshot.state : null;
-  const allItems = data?.plan.dressCodes ?? [];
+  useEffect(() => {
+    setItems([...(data?.plan.dressCodes ?? [])]);
+    setPreviewOnlyIds(new Set());
+  }, [data?.plan.tripId, data?.plan.planVersion, scenario]);
+  const openEditor = (item: DressCodeViewModel | null) => {
+    setDrawerItem(item);
+    setDraftTitle(item?.label ?? '');
+    setDraftDescription(item?.description ?? '');
+    setDraftScope(item?.scopeType ?? 'DAY');
+    setDraftDate(item?.planDate ?? '');
+    setDraftActivity(item?.activityId ?? '');
+    setDraftError('');
+    setDrawerOpen(true);
+  };
+  const saveOutfit = () => {
+    if (!data || !activePlan(data.trip) || !data.plan.permissions.canEdit) return;
+    const fields = {
+      scopeType: draftScope,
+      planDate: draftScope === 'DAY' ? draftDate : null,
+      activityId: draftScope === 'ACTIVITY' ? draftActivity : null,
+      label: draftTitle.trim(),
+      description: draftDescription.trim() || null,
+      publicDescription: null,
+    };
+    if (
+      !validDressWrite(fields) ||
+      (draftScope === 'DAY' &&
+        !planDays(data.trip.startAt, data.trip.endAt, data.trip.timezone).includes(draftDate)) ||
+      (draftScope === 'ACTIVITY' &&
+        !data.plan.activities.some((activity) => activity.id === draftActivity))
+    ) {
+      setDraftError('Nhập tiêu đề (tối đa 100 ký tự) và chọn ngày hoặc hoạt động hợp lệ.');
+      return;
+    }
+    const next: DressCodeViewModel = {
+      id: drawerItem?.id ?? crypto.randomUUID(),
+      tripId,
+      ...fields,
+      source: 'MANUAL',
+      planVersion: data.plan.planVersion,
+      referenceImageAvailable: drawerItem?.referenceImageAvailable ?? false,
+    };
+    setItems((current) =>
+      drawerItem
+        ? current.map((item) => (item.id === drawerItem.id ? next : item))
+        : [...current, next],
+    );
+    if (!drawerItem) setPreviewOnlyIds((current) => new Set(current).add(next.id));
+    setDrawerOpen(false);
+  };
   const filteredItems = useMemo(
-    () => allItems.filter((item) => scope === 'ALL' || item.scopeType === scope),
-    [allItems, scope],
+    () => items.filter((item) => scope === 'ALL' || item.scopeType === scope),
+    [items, scope],
   );
   const groups = data ? groupDressCodes(filteredItems, data.plan.activities) : [];
-  const items = groups.flatMap((group) => group.items);
+  const visibleItems = groups.flatMap((group) => group.items);
   const trip = data?.trip;
-  const title = trip ? tripTitle(trip.name) : 'Đà Nẵng 3N2Đ';
-  const dateRange = trip
-    ? `${formatDate(trip.startAt)} – ${formatDate(trip.endAt)}`
-    : '12 – 14/10/2026';
-  const memberCount = trip?.presentation.memberCount ?? 4;
 
   return (
     <section className={styles.page} data-flow="dress-code-read">
@@ -192,77 +256,109 @@ function PreviewDressCodePage() {
           Menu
         </button>
       </div>
-      <div className={styles.breadcrumb}>
-        <Link to={paths.trip(tripId)}>⌂&nbsp; Chuyến đi của tôi</Link>
-        <span aria-hidden="true">›</span>
-        <span>{title}</span>
-        <span aria-hidden="true">›</span>
-        <strong>Dress code</strong>
-      </div>
-      <div className={styles.tripBanner}>
-        <img className={styles.tripLandscape} src={tripLandscape} alt="" />
-        <img className={styles.tripLandscapeForeground} src={tripLandscapeForeground} alt="" />
-        <div className={styles.tripDetails}>
-          <h1>
-            {title} <span aria-hidden="true">✎</span>
-          </h1>
-          <p>
-            ▣&nbsp; {dateRange} &nbsp;&nbsp; ♙&nbsp; {memberCount} thành viên
-          </p>
-        </div>
-        <span className={styles.statusChip}>
-          <i /> Sắp tới
-        </span>
-        <div className={styles.bannerActions}>
-          <span className={styles.outlineAction}>Chỉnh sửa</span>
-          <Button icon={<img src={sendIcon} alt="" />}>Chia sẻ</Button>
-        </div>
-      </div>
+      {trip && <TripHero trip={trip} compact variant="landscape" />}
       <TripPlanBoundary state={snapshot.state} onRetry={snapshot.retry}>
-        <div className={styles.scopeTabs} role="tablist" aria-label="Phạm vi dress code">
-          {(['ALL', 'DAY', 'ACTIVITY'] as DressScope[]).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={scope === value}
-              className={scope === value ? styles.activeTab : ''}
-              onClick={() => setScope(value)}
-            >
-              {scopeLabels[value]}
-            </button>
-          ))}
-        </div>
         <div className={styles.contentGrid}>
-          <div className={styles.cards}>
-            {items.map((item, index) => (
-              <OutfitCard key={item.id} item={item} index={index} />
-            ))}
-            {!items.length && (
-              <div className={styles.empty} role="status">
-                <h2>Chưa có dress code đã lưu</h2>
-                <p>Chưa có hướng dẫn trong phạm vi đang chọn.</p>
+          <div className={styles.mainColumn}>
+            <div className={styles.controls}>
+              <div className={styles.scopeTabs} role="tablist" aria-label="Phạm vi trang phục">
+                {(['ALL', 'DAY', 'ACTIVITY'] as DressScope[]).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="tab"
+                    aria-selected={scope === value}
+                    className={scope === value ? styles.activeTab : ''}
+                    onClick={() => setScope(value)}
+                  >
+                    {scopeLabels[value]}
+                  </button>
+                ))}
               </div>
-            )}
+              <Button
+                className={styles.createButton}
+                icon={<Icon name="plus" size={18} />}
+                disabled={!data || !activePlan(data.trip) || !data.plan.permissions.canEdit}
+                onClick={() => openEditor(null)}
+              >
+                Tạo trang phục
+              </Button>
+            </div>
+            <div className={styles.cards}>
+              {visibleItems.map((item, index) => (
+                <OutfitCard
+                  key={item.id}
+                  item={item}
+                  index={index}
+                  previewOnly={previewOnlyIds.has(item.id)}
+                  onEdit={() => openEditor(item)}
+                  onDelete={() => setDeleting(item)}
+                />
+              ))}
+              {!visibleItems.length && (
+                <div className={styles.empty} role="status">
+                  <h2>Chưa có trang phục đã lưu</h2>
+                  <p>Chưa có hướng dẫn trong phạm vi đang chọn.</p>
+                </div>
+              )}
+            </div>
           </div>
-          <aside className={styles.editor} aria-label="Tạo hoặc sửa Dress code">
-            <h2>Tạo / sửa Dress code</h2>
-            <DraftField
-              label="Tiêu đề"
-              value={draftTitle}
-              placeholder="Nhập tiêu đề Dress code"
-              onChange={setDraftTitle}
-            />
+        </div>
+      </TripPlanBoundary>
+      <Drawer
+        open={drawerOpen}
+        side="right"
+        label={drawerItem ? 'Chỉnh sửa trang phục' : 'Tạo trang phục'}
+        onDismiss={() => setDrawerOpen(false)}
+      >
+        <form
+          className={styles.editor}
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveOutfit();
+          }}
+        >
+          <DraftField
+            label="Tiêu đề"
+            value={draftTitle}
+            placeholder="Nhập tiêu đề trang phục"
+            onChange={setDraftTitle}
+          />
+          <Select
+            label="Phạm vi"
+            value={draftScope}
+            onChange={(event) => {
+              setDraftScope(event.target.value as DressCodeViewModel['scopeType']);
+            }}
+          >
+            <option value="TRIP">Cả chuyến</option>
+            <option value="DAY">Theo ngày</option>
+            <option value="ACTIVITY">Theo hoạt động</option>
+          </Select>
+          {draftScope === 'TRIP' ? null : draftScope === 'DAY' ? (
             <Select
-              label="Phạm vi"
-              value={scope}
-              onChange={(event) => setScope(event.target.value as DressScope)}
+              label="Ngày trong chuyến đi"
+              value={draftDate}
+              onChange={(e) => {
+                setDraftDate(e.target.value);
+              }}
             >
-              <option value="ALL">Cả chuyến</option>
-              <option value="DAY">Theo ngày</option>
-              <option value="ACTIVITY">Theo hoạt động</option>
+              <option value="">Chọn ngày</option>
+              {trip &&
+                planDays(trip.startAt, trip.endAt, trip.timezone).map((day) => (
+                  <option key={day} value={day}>
+                    {day.split('-').reverse().join('/')}
+                  </option>
+                ))}
             </Select>
-            <Select label="Hoạt động trong chuyến đi" defaultValue="">
+          ) : (
+            <Select
+              label="Hoạt động trong chuyến đi"
+              value={draftActivity}
+              onChange={(e) => {
+                setDraftActivity(e.target.value);
+              }}
+            >
               <option value="">Chọn hoạt động</option>
               {data?.plan.activities.map((activity) => (
                 <option key={activity.id} value={activity.id}>
@@ -270,33 +366,43 @@ function PreviewDressCodePage() {
                 </option>
               ))}
             </Select>
-            <DraftField
-              label="Mô tả"
-              value={draftDescription}
-              onChange={setDraftDescription}
-              multiline
-            />
-            <div className={styles.editorNote}>
-              <p>Ảnh và bảng màu đều là minh họa mẫu.</p>
-              <p>
-                {draftChecked
-                  ? 'Bản nháp đã được kiểm tra cục bộ.'
-                  : 'Bản nháp chưa được lưu vào kế hoạch.'}
-              </p>
-            </div>
-            <Button
-              className={styles.checkButton}
-              icon={<img src={sendIcon} alt="" />}
-              onClick={() => setDraftChecked(true)}
-            >
-              Kiểm tra bản nháp
-            </Button>
-            <CapabilityNote tone="info">
-              Gợi ý và chỉnh sửa chỉ tạo bản nháp cục bộ; chưa gửi thay đổi lên kế hoạch.
-            </CapabilityNote>
-          </aside>
-        </div>
-      </TripPlanBoundary>
+          )}
+          <DraftField
+            label="Mô tả"
+            value={draftDescription}
+            onChange={setDraftDescription}
+            multiline
+          />
+          <div className={styles.editorNote} role="status">
+            <p>Thay đổi trong bản xem trước chỉ được lưu trong phiên này.</p>
+          </div>
+          <Button
+            type="submit"
+            className={styles.checkButton}
+            disabled={!data || !activePlan(data.trip) || !data.plan.permissions.canEdit}
+          >
+            {drawerItem ? 'Lưu thay đổi' : 'Tạo trang phục'}
+          </Button>
+          {draftError && <p role="alert">{draftError}</p>}
+        </form>
+      </Drawer>
+      <ConfirmDialog
+        open={!!deleting}
+        title="Xóa trang phục?"
+        description="Trang phục sẽ được xóa khỏi bản xem trước."
+        confirmLabel="Xóa"
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) setItems((current) => current.filter((item) => item.id !== deleting.id));
+          if (deleting)
+            setPreviewOnlyIds((current) => {
+              const next = new Set(current);
+              next.delete(deleting.id);
+              return next;
+            });
+          setDeleting(null);
+        }}
+      />
       {previewEnabled && (
         <details className="preview">
           <summary>Dress Code preview · Dữ liệu minh họa</summary>

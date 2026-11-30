@@ -1,9 +1,9 @@
 .summary {
   width: 100%;
-  font-size: 13px;
+  font-size: var(--font-size-small);
 }
-.count {
-  font-size: 18px !important;
+.summary .count {
+  font-size: var(--font-size-subtitle);
   margin: 4px 0 14px;
   font-weight: 600;
   color: var(--color-ink);
@@ -21,13 +21,13 @@
   align-items: center;
   gap: 14px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-8);
   padding: 8px 12px;
   min-height: 64px;
 }
 .summary time {
-  color: var(--color-action-primary);
-  font-size: 13px;
+  color: var(--color-action-text);
+  font-size: var(--font-size-small);
 }
 .summary li span {
   flex: 1;
@@ -58,12 +58,18 @@
   min-width: 100px;
   min-height: 46px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--radius-6);
   color: var(--color-ink);
   background: #f0f8fc;
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-caption);
   cursor: pointer;
+}
+@media (max-width: 768px) {
+  /* mobile freeze: values before the font-size/radius normalisation (plan 2.1) */
+  .days button {
+    border-radius: 5px;
+  }
 }
 .days button small {
   display: block;
@@ -87,5 +93,190 @@
   }
   .days button {
     min-width: 88px;
+  }
+}
+
+/* Web v2 W04 overview (Figma 932:7365 "Today itinerary"): pill day chips and D/Activity rows. */
+.summary[data-overview] {
+  font: 700 14px/normal var(--v2-font);
+  color: var(--v2-ink);
+}
+.summary[data-overview][data-compact] .count {
+  margin: 0;
+  color: var(--v2-ink);
+  font: 800 24px/28px var(--v2-font);
+}
+.summary[data-overview][data-compact] p:not(.count) {
+  margin: 4px 0 0;
+  color: var(--v2-sub);
+  font: 700 13px/18px var(--v2-font);
+}
+.summary[data-overview]:not([data-compact]) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+.summary[data-overview] .days {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  overflow: visible;
+}
+.summary[data-overview] .days button {
+  flex: 1 1 104px;
+  min-width: 0;
+  max-width: 136px;
+  min-height: 36px;
+  padding: 9px 8px;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-white);
+  color: var(--v2-sub);
+  font: 700 14px/18px var(--v2-font);
+  box-shadow: var(--v2-shadow-drop), var(--v2-inset);
+}
+@media (max-width: 1100px) {
+  .summary[data-overview] .days {
+    gap: 6px;
+  }
+  .summary[data-overview] .days button {
+    padding-block: 8px;
+    font-size: 13px;
+  }
+}
+.summary[data-overview] .days button:hover {
+  color: var(--v2-ink);
+}
+.summary[data-overview] .days button small {
+  display: inline;
+  margin: 0;
+  font: inherit;
+  white-space: nowrap;
+}
+.summary[data-overview] .days button small::before {
+  content: ' · ';
+}
+.summary[data-overview] .days button[aria-pressed='true'] {
+  background: var(--v2-gradient);
+  color: var(--v2-ink);
+}
+.summary[data-overview] > p {
+  margin: 0;
+  color: var(--v2-sub);
+  font: 700 14px/20px var(--v2-font);
+}
+.summary[data-overview] ol {
+  flex: 1;
+  min-height: 70px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  gap: 14px;
+}
+.summary[data-overview] li {
+  position: relative;
+  flex-shrink: 0;
+  min-height: 70px;
+  padding: 10px 14px 10px 10px;
+  gap: 12px;
+  border: 0;
+  border-radius: 26px;
+  background: #f6f8ff;
+}
+.summary[data-overview] .activityLink {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  border-radius: inherit;
+}
+.summary[data-overview] .activityLink:hover {
+  box-shadow: inset 0 0 0 2px var(--v2-sky);
+}
+.summary[data-overview] .activityLink:focus-visible {
+  outline: 2px solid var(--v2-blue);
+  outline-offset: -2px;
+}
+.summary[data-overview] time {
+  order: 1;
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-lilac);
+  color: var(--v2-violet-text);
+  font: 700 13px/18px var(--v2-font);
+}
+.summary[data-overview] .typeIcon,
+.summary[data-overview] .cover {
+  order: 2;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+  object-fit: cover;
+}
+.summary[data-overview] .typeIcon {
+  display: grid;
+  place-items: center;
+  background: var(--v2-sky);
+}
+.summary[data-overview] .typeIcon img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+.summary[data-overview] .activityCopy {
+  order: 3;
+  display: flex;
+  flex-direction: column;
+  color: var(--v2-ink);
+  font: 800 16px/22px var(--v2-font);
+  overflow-wrap: anywhere;
+}
+.summary[data-overview] .activityCopy small {
+  color: var(--v2-sub);
+  font: 700 13px/18px var(--v2-font);
+}
+.summary[data-overview] .more {
+  order: 4;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+}
+/* "Xem chi tiết" sits in the card header row, opposite the panel title. */
+.summary[data-overview] > a {
+  position: absolute;
+  z-index: 3;
+  top: 24px;
+  right: 22px;
+  margin: 0;
+  color: var(--v2-blue-text);
+  font: 700 14px/normal var(--v2-font);
+}
+.summary[data-overview] > a:hover {
+  text-decoration: underline;
+}
+.summary[data-overview] > section {
+  min-height: 0;
+  overflow: auto;
+}
+@media (max-width: 1250px) {
+  .summary[data-overview] li {
+    gap: 8px;
+  }
+  .summary[data-overview] .activityCopy {
+    font-size: 14px;
+    line-height: 20px;
+  }
+}
+@media (max-width: 768px) {
+  .summary[data-overview][data-compact] .count {
+    font-size: 22px;
+  }
+  .summary[data-overview] > a {
+    position: static;
+    align-self: flex-start;
   }
 }

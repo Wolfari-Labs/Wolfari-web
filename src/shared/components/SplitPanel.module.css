@@ -12,15 +12,28 @@
   justify-content: center;
   width: 20px;
   color: var(--color-muted);
-  border-radius: 8px;
+  border-radius: var(--radius-8);
   touch-action: none;
 }
 .separator:hover,
 .separator:focus-visible {
   background: var(--color-selected);
-  color: var(--color-action-primary);
+  color: var(--color-action-text);
 }
 .reset {
   display: flex;
   justify-content: flex-end;
+}
+.reset[hidden] {
+  display: none;
+}
+.itinerary .separator {
+  width: 20px;
+}
+.itinerary .separator svg {
+  opacity: 0;
+}
+.itinerary .separator:hover svg,
+.itinerary .separator:focus-visible svg {
+  opacity: 1;
 }

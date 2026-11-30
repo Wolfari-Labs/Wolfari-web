@@ -6,24 +6,26 @@ import {
   type FormEvent,
   type ReactNode,
   type RefObject,
+  type KeyboardEvent,
 } from 'react';
-import { Link, useParams, useOutletContext } from 'react-router';
+import { useParams, useOutletContext } from 'react-router';
 import { Accessibility } from '@dnd-kit/dom';
 import {
   DragDropProvider,
-  useDragDropManager,
   useDroppable,
+  DragOverlay,
+  PointerSensor,
   type DragEndEvent,
   type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import type { RouteContext } from '../../app/route-context';
-import { paths } from '../../app/route-paths';
 import type { TripDetailViewModel } from '../trips/model/trip-detail';
 import { TripHero } from '../trips/components/TripHero';
 import { useTripPlanSnapshot } from './hooks/use-trip-plan-snapshot';
 import { usePlanDraft } from './hooks/use-plan-draft';
+import { usePreviewDnd, type PreviewDndControls } from './hooks/use-preview-dnd';
 import { usePlanRepository } from './repositories/plan-context';
 import { GatewayPlanPanel } from './components/GatewayPlanPanel';
 import { planScenarios, type PlanScenario, type PlanViewModel } from './model/plan';
@@ -35,9 +37,8 @@ import {
   type PlanDraftEdit,
   type PlanDraftMove,
 } from './model/plan-draft';
-import { activityTime, planDays } from './model/plan-presentation';
+import { activityTime, dayHeading, planDays } from './model/plan-presentation';
 import { Drawer } from '../../shared/components/Drawer';
-import { Icon } from '../../shared/components/Icon';
 import { TimelineCard } from './components/TimelineCard';
 import { MotionProvider } from '../../shared/components/MotionProvider';
 import { Button } from '../../shared/components/Button';
@@ -45,14 +46,17 @@ import { Input } from '../../shared/components/Input';
 import { Select } from '../../shared/components/Select';
 import { Alert } from '../../shared/components/Alert';
 import { ContentState } from '../../shared/components/ContentState';
+import { Icon } from '../../shared/components/Icon';
+import mascotReading from '../../shared/assets/wolfi/wolfi-map.webp';
 import mountain from '../../shared/assets/figma/eb8f3.svg';
 import meal from '../../shared/assets/figma/41563.svg';
 import beach from '../../shared/assets/figma/e9568.svg';
 import walk from '../../shared/assets/figma/9c64a.svg';
-import activityMetric from '../../shared/assets/figma/b75a6.svg';
-import locationMetric from '../../shared/assets/figma/12507.svg';
-import timeMetric from '../../shared/assets/figma/13a40.svg';
-import travelMetric from '../../shared/assets/figma/a6d01.svg';
+import { PlanMetrics } from './components/PlanMetrics';
+import { PlanDayMap } from './components/PlanDayMap';
+import dragIcon from '../../shared/assets/figma/56e25.svg';
+import moreIcon from '../../shared/assets/figma/ca9fb.svg';
+import searchIcon from '../../shared/assets/figma/ce7fc.svg';
 import styles from './PlanPage.module.css';
 import { mergePlaceSelections, usePlaceSelection } from '../map/place-selection-store';
 
@@ -126,36 +130,26 @@ function PlannerDialog({
 
 function DragHandle({
   label,
+  activityId,
   handleRef,
-  onKeyMove,
+  onKeyDown,
 }: {
   label: string;
+  activityId: string;
   handleRef: (element: Element | null) => void;
-  onKeyMove?: (direction: 'to-day' | 'to-pool') => void;
+  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
-  const manager = useDragDropManager();
   return (
     <button
       ref={handleRef}
       type="button"
       className={styles.dragHandle}
       aria-label={label}
+      data-draft-handle={activityId}
       title="Kéo để sắp xếp"
-      onKeyDownCapture={(event) => {
-        const direction =
-          event.key === 'ArrowRight' ? 'to-day' : event.key === 'ArrowLeft' ? 'to-pool' : null;
-        if (direction && onKeyMove) {
-          event.preventDefault();
-          event.stopPropagation();
-          // This shortcut owns the move. Cancel the sensor's drag so its later
-          // drop cannot overwrite the asynchronous draft update.
-          if (manager?.dragOperation.source)
-            manager.actions.stop({ canceled: true, event: event.nativeEvent });
-          onKeyMove(direction);
-        }
-      }}
+      onKeyDown={onKeyDown}
     >
-      <Icon name="grip" />
+      <img src={dragIcon} alt="" />
     </button>
   );
 }
@@ -166,7 +160,7 @@ type TimelineActivityProps = {
   timezone: string;
   canEdit: boolean;
   onEdit: (trigger: HTMLButtonElement) => void;
-  onKeyMove?: (direction: 'to-day' | 'to-pool') => void;
+  dnd: PreviewDndControls;
 };
 
 function TimelineActivityRow({
@@ -175,26 +169,33 @@ function TimelineActivityRow({
   timezone,
   canEdit,
   onEdit,
-  onKeyMove,
+  dnd,
   rowRef,
   handleRef,
   dragging,
-  dropTarget,
 }: TimelineActivityProps & {
   rowRef?: (element: Element | null) => void;
   handleRef?: (element: Element | null) => void;
   dragging?: boolean;
-  dropTarget?: boolean;
 }) {
   const time = activity.startsAt
     ? `${activityTime(activity.startsAt, timezone)}${activity.endsAt ? ' – ' + activityTime(activity.endsAt, timezone) : ''}`
     : 'Chưa xếp giờ';
   return (
     <li
+      data-draft-activity={activity.id}
       ref={rowRef}
       className={styles.activity}
       data-dragging={dragging || undefined}
-      data-drop-target={dropTarget || undefined}
+      data-insert-before={
+        (dnd.intent?.container === 'DAY' && dnd.intent.beforeId === activity.id) || undefined
+      }
+      data-insert-after={
+        (dnd.intent?.container === 'DAY' &&
+          !dnd.intent.beforeId &&
+          dnd.intent.afterId === activity.id) ||
+        undefined
+      }
     >
       <span className={styles.step} aria-hidden="true">
         {index + 1}
@@ -205,18 +206,22 @@ function TimelineActivityRow({
         description={activity.description}
         completed={activity.status === 'COMPLETED'}
         cover={activity.presentation.cover}
+        typeIcon={icons[activity.activityType] ?? null}
         handle={
           handleRef && (
             <DragHandle
               handleRef={handleRef}
+              activityId={activity.id}
               label={`Kéo hoạt động ${activity.title}`}
-              {...(onKeyMove ? { onKeyMove } : {})}
+              onKeyDown={(event) => dnd.onHandleKeyDown(activity.id, event)}
             />
           )
         }
         actions={
           <details className={styles.activityPreview}>
-            <summary aria-label={`Xem hoạt động ${activity.title}`}>Chi tiết hoạt động</summary>
+            <summary aria-label={`Xem hoạt động ${activity.title}`}>
+              <img src={moreIcon} alt="" />
+            </summary>
             <dl>
               <dt>Thời gian</dt>
               <dd>{time}</dd>
@@ -242,7 +247,9 @@ function SortableTimelineActivity(props: TimelineActivityProps) {
   const sortable = useSortable<DropData>({
     id: props.activity.id,
     index: props.index,
-    group: 'ACTIVITIES',
+    group: `DAY:${props.activity.scheduledDate}`,
+    // Preview keeps fixed geometry and commits only on drop, not optimistic DOM sorting.
+    plugins: [],
     data: {
       container: 'DAY',
       index: props.index,
@@ -255,8 +262,7 @@ function SortableTimelineActivity(props: TimelineActivityProps) {
       {...props}
       rowRef={sortable.ref}
       handleRef={sortable.handleRef}
-      dragging={sortable.isDragging}
-      dropTarget={sortable.isDropTarget}
+      dragging={sortable.isDragging || props.dnd.draggingId === props.activity.id}
     />
   );
 }
@@ -268,7 +274,8 @@ function TimelineList({
   canEdit,
   dragEnabled,
   onEdit,
-  onKeyMove,
+  dnd,
+  groupLabel,
 }: {
   items: readonly PlanDraftActivity[];
   day: string;
@@ -276,20 +283,29 @@ function TimelineList({
   canEdit: boolean;
   dragEnabled: boolean;
   onEdit: (activity: PlanDraftActivity, trigger: HTMLButtonElement) => void;
-  onKeyMove?: (activityId: string, direction: 'to-day' | 'to-pool') => void;
+  dnd: PreviewDndControls;
+  groupLabel?: string;
 }) {
   const endDrop = useDroppable<DropData>({
     id: `drop:day:${day}`,
     data: { container: 'DAY', index: items.length, label: 'cuối lịch trình' },
     disabled: !dragEnabled,
   });
-  if (!items.length && !dragEnabled) return <ContentState state="empty" headingLevel={2} />;
+  const intent = dnd.intent?.day === day ? dnd.intent : null;
+
   return (
     <ol
-      ref={endDrop.ref}
-      className={`${styles.timelineViewport} ${endDrop.isDropTarget ? styles.dropTarget : ''}`}
-      tabIndex={0}
-      aria-label="Các hoạt động trong ngày"
+      ref={(element) => {
+        endDrop.ref(element);
+        dnd.registerList(day, dragEnabled ? element : null);
+      }}
+      className={styles.timelineViewport}
+      data-draft-list="DAY"
+      data-draft-day={day}
+      data-empty={!items.length || undefined}
+      data-insertion-slot={intent?.index}
+      tabIndex={groupLabel ? undefined : 0}
+      aria-label={groupLabel ? `Hoạt động ${groupLabel}` : 'Các hoạt động trong ngày'}
     >
       {items.map((activity, index) => {
         const props: TimelineActivityProps = {
@@ -298,7 +314,7 @@ function TimelineList({
           timezone,
           canEdit,
           onEdit: (trigger) => onEdit(activity, trigger),
-          onKeyMove: (direction) => onKeyMove?.(activity.id, direction),
+          dnd,
         };
         return dragEnabled ? (
           <SortableTimelineActivity key={activity.id} {...props} />
@@ -307,10 +323,20 @@ function TimelineList({
         );
       })}
       {!items.length && (
-        <li className={styles.emptyDrop}>Kéo hoạt động vào đây để thêm vào ngày này.</li>
+        <li className={styles.emptyDrop} data-drop-active={!!intent || undefined}>
+          <h3>
+            {groupLabel && !dragEnabled ? 'Chưa có hoạt động trong nhóm này.' : 'Chưa có nội dung'}
+          </h3>
+          {dragEnabled && <p>Kéo hoạt động vào đây để thêm vào ngày này.</p>}
+        </li>
       )}
       {items.length > 0 && dragEnabled && (
-        <li className={styles.endDrop}>Thả ở đây để xếp cuối ngày</li>
+        <li
+          className={styles.endDrop}
+          data-draft-drop-end
+          data-drop-active={(intent && !intent.beforeId) || undefined}
+          aria-hidden="true"
+        />
       )}
     </ol>
   );
@@ -320,17 +346,20 @@ function PoolCard({
   activity,
   index,
   canEdit,
-  onKeyMove,
+  dnd,
+  onEdit,
 }: {
   activity: PlanDraftActivity;
   index: number;
   canEdit: boolean;
-  onKeyMove?: (direction: 'to-day' | 'to-pool') => void;
+  dnd: PreviewDndControls;
+  onEdit: (trigger: HTMLButtonElement) => void;
 }) {
   const sortable = useSortable<DropData>({
     id: activity.id,
     index,
-    group: 'ACTIVITIES',
+    group: 'POOL',
+    plugins: [],
     data: { container: 'POOL', index, activityId: activity.id, label: activity.title },
     disabled: !canEdit,
   });
@@ -338,23 +367,55 @@ function PoolCard({
     <li
       ref={sortable.ref}
       className={styles.poolCard}
-      data-dragging={sortable.isDragging || undefined}
-      data-drop-target={sortable.isDropTarget || undefined}
+      data-draft-activity={activity.id}
+      data-dragging={sortable.isDragging || dnd.draggingId === activity.id || undefined}
+      data-insert-before={
+        (dnd.intent?.container === 'POOL' && dnd.intent.beforeId === activity.id) || undefined
+      }
+      data-insert-after={
+        (dnd.intent?.container === 'POOL' &&
+          !dnd.intent.beforeId &&
+          dnd.intent.afterId === activity.id) ||
+        undefined
+      }
     >
-      <span className={styles.poolIcon} aria-hidden="true">
-        {icons[activity.activityType] && <img src={icons[activity.activityType]} alt="" />}
-      </span>
-      <span>
-        <strong>{activity.title}</strong>
-        <small>{activity.description ?? 'Hoạt động chưa xếp lịch'}</small>
-      </span>
       {canEdit && (
         <DragHandle
           handleRef={sortable.handleRef}
+          activityId={activity.id}
           label={`Kéo hoạt động ${activity.title}`}
-          {...(onKeyMove ? { onKeyMove } : {})}
+          onKeyDown={(event) => dnd.onHandleKeyDown(activity.id, event)}
         />
       )}
+      <span className={styles.poolIcon} aria-hidden="true">
+        {icons[activity.activityType] && <img src={icons[activity.activityType]} alt="" />}
+      </span>
+      <span className={styles.poolCover}>
+        {activity.presentation.cover ? (
+          <img
+            className={styles.poolCover}
+            src={activity.presentation.cover.src}
+            alt={activity.presentation.cover.alt}
+          />
+        ) : (
+          <span>Chưa có ảnh</span>
+        )}
+      </span>
+      <span className={styles.poolCopy}>
+        <strong>{activity.title}</strong>
+        <small>{activity.description ?? 'Hoạt động chưa xếp lịch'}</small>
+      </span>
+      <details className={styles.activityPreview}>
+        <summary aria-label={`Xem hoạt động ${activity.title}`}>
+          <img src={moreIcon} alt="" />
+        </summary>
+        <p>Chưa xếp lịch · Chỉ lưu trên thiết bị này.</p>
+        {canEdit && (
+          <Button variant="outline" onClick={(event) => onEdit(event.currentTarget)}>
+            Chỉnh sửa hoạt động
+          </Button>
+        )}
+      </details>
     </li>
   );
 }
@@ -367,7 +428,8 @@ function ActivityPool({
   storageStatus,
   onClose,
   closeRef,
-  onKeyMove,
+  dnd,
+  onEdit,
 }: {
   items: readonly PlanDraftActivity[];
   canEdit: boolean;
@@ -376,7 +438,8 @@ function ActivityPool({
   storageStatus: 'saved' | 'memory';
   onClose: () => void;
   closeRef?: RefObject<HTMLButtonElement | null>;
-  onKeyMove?: (activityId: string, direction: 'to-day' | 'to-pool') => void;
+  dnd: PreviewDndControls;
+  onEdit: (activity: PlanDraftActivity, trigger: HTMLButtonElement) => void;
 }) {
   const poolDrop = useDroppable<DropData>({
     id: 'drop:pool',
@@ -386,39 +449,42 @@ function ActivityPool({
   return (
     <section className={styles.pool} aria-labelledby="activity-pool-title">
       <header className={styles.poolHeader}>
-        <div>
-          <h2 id="activity-pool-title">Hoạt động đã chọn</h2>
-          <p>{items.length} hoạt động chưa xếp lịch</p>
-        </div>
+        <h2 id="activity-pool-title">Chưa xếp lịch</h2>
+        <span className={styles.poolCount}>{items.length} hoạt động</span>
         <button
           ref={closeRef}
           type="button"
           onClick={onClose}
           aria-label="Đóng danh sách hoạt động"
         >
-          ×
+          <Icon name="close" size={18} />
         </button>
       </header>
-      <div className={styles.localNotice} role="status">
-        <strong>Chỉ lưu trên thiết bị này</strong>
-        <span>Thay đổi chưa đồng bộ với thành viên khác và sẽ hết hạn sau 30 ngày.</span>
-      </div>
+
       {storageStatus === 'memory' && (
         <Alert live>Chưa thể lưu trên thiết bị. Thay đổi vẫn được giữ trong phiên hiện tại.</Alert>
       )}
       {!canEdit && (
         <Alert>Chế độ chỉ đọc · Bạn có thể xem nhưng không thể kéo thả hoặc chỉnh sửa.</Alert>
       )}
-      <Input
-        label="Tìm trong hoạt động đã chọn"
-        type="search"
-        value={query}
-        onChange={(event) => onQueryChange(event.target.value)}
-        placeholder="Tìm tên hoặc địa điểm"
-      />
+      <div className={styles.poolSearch}>
+        <img src={searchIcon} width="18" height="18" alt="" />
+        <input
+          aria-label="Tìm trong hoạt động đã chọn"
+          type="search"
+          value={query}
+          onChange={(event) => onQueryChange(event.target.value)}
+          placeholder="Tìm trong địa điểm/hoạt động đã chọn…"
+        />
+      </div>
       <ul
-        ref={poolDrop.ref}
-        className={`${styles.poolList} ${poolDrop.isDropTarget ? styles.dropTarget : ''}`}
+        ref={(element) => {
+          poolDrop.ref(element);
+          dnd.registerList(null, canEdit ? element : null);
+        }}
+        className={styles.poolList}
+        data-draft-list="POOL"
+        data-insertion-slot={dnd.intent?.container === 'POOL' ? dnd.intent.index : undefined}
         aria-label="Hoạt động chưa xếp lịch"
       >
         {items.map((activity, index) => (
@@ -427,7 +493,8 @@ function ActivityPool({
             activity={activity}
             index={index}
             canEdit={canEdit}
-            onKeyMove={(direction) => onKeyMove?.(activity.id, direction)}
+            dnd={dnd}
+            onEdit={(trigger) => onEdit(activity, trigger)}
           />
         ))}
         {!items.length && (
@@ -441,6 +508,11 @@ function ActivityPool({
           </li>
         )}
       </ul>
+      <img className={styles.poolMascot} src={mascotReading} alt="" />
+      <div className={styles.localNotice} role="status">
+        <strong>Chỉ lưu trên thiết bị này</strong>
+        <span>Chưa đồng bộ với thành viên khác · Nháp hết hạn sau 30 ngày.</span>
+      </div>
     </section>
   );
 }
@@ -451,6 +523,8 @@ function ActivityEditor({
   locationName,
   days,
   timezone,
+  tripStartAt,
+  tripEndAt,
   onSave,
   onDismiss,
 }: {
@@ -459,6 +533,8 @@ function ActivityEditor({
   locationName: string;
   days: readonly string[];
   timezone: string;
+  tripStartAt: string;
+  tripEndAt: string;
   onSave: (edit: PlanDraftEdit, expected: PlanDraftActivity) => Promise<boolean>;
   onDismiss: () => void;
 }) {
@@ -486,7 +562,16 @@ function ActivityEditor({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (conflict || saving || !baseline) return;
-    const validation = validatePlanDraftEdit({ title, day, startTime, endTime, allowedDays: days });
+    const validation = validatePlanDraftEdit({
+      title,
+      day,
+      startTime,
+      endTime,
+      allowedDays: days,
+      timezone,
+      tripStartAt,
+      tripEndAt,
+    });
     setError(validation);
     if (validation) return;
     setSaving(true);
@@ -589,7 +674,9 @@ function PlannerWorkspace({
   closeRef,
   onClose,
   onEdit,
-  onKeyMove,
+  dnd,
+  overview,
+  days,
 }: {
   trip: TripDetailViewModel;
   plan: PlanViewModel;
@@ -603,7 +690,9 @@ function PlannerWorkspace({
   closeRef: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onEdit: (activity: PlanDraftActivity, trigger: HTMLButtonElement) => void;
-  onKeyMove: (activityId: string, direction: 'to-day' | 'to-pool') => void;
+  dnd: PreviewDndControls;
+  overview: ReactNode;
+  days: readonly string[];
 }) {
   const timeline = (
     <section
@@ -612,18 +701,55 @@ function PlannerWorkspace({
     >
       <div className={styles.toolbar}>
         <h2 id={compact ? 'planner-day-title' : 'plan-day-title'}>
-          Lịch trình ngày {planDays(trip.startAt, trip.endAt, trip.timezone).indexOf(day) + 1}
+          {day === 'ALL' ? 'Lịch trình chung' : dayHeading(day)}
         </h2>
+        <span className={styles.progress}>
+          {items.filter((a) => a.status === 'COMPLETED').length}/{items.length} hoàn thành
+        </span>
+        <Button
+          variant="outline"
+          disabled
+          title="Bản đồ chưa khả dụng trong Preview"
+          icon={<Icon name="mapFolded" size={18} />}
+        >
+          Hiện bản đồ
+        </Button>
+        <Button
+          aria-pressed
+          icon={<Icon name="plus" size={18} />}
+          onClick={() => closeRef.current?.focus()}
+        >
+          Thêm hoạt động
+        </Button>
       </div>
-      <TimelineList
-        items={items}
-        day={day}
-        timezone={trip.timezone}
-        canEdit={plan.permissions.canEdit}
-        dragEnabled={plan.permissions.canEdit}
-        onEdit={onEdit}
-        onKeyMove={onKeyMove}
-      />
+      {day === 'ALL' && compact && plan.permissions.canEdit && (
+        <div className={styles.dayDropTargets}>
+          <p>Thả hoạt động để xếp cuối ngày</p>
+          <ul>
+            {days.map((date, index) => (
+              <li
+                key={date}
+                ref={(element) => dnd.registerDay(date, element)}
+                data-draft-day-shortcut={date}
+                data-drop-active={(dnd.intent?.day === date && !dnd.intent.beforeId) || undefined}
+              >
+                Ngày {index + 1} · {date.slice(8)}/{date.slice(5, 7)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {overview ?? (
+        <TimelineList
+          items={items}
+          day={day}
+          timezone={trip.timezone}
+          canEdit={plan.permissions.canEdit}
+          dragEnabled={plan.permissions.canEdit}
+          onEdit={onEdit}
+          dnd={dnd}
+        />
+      )}
     </section>
   );
   const pool = (
@@ -635,7 +761,8 @@ function PlannerWorkspace({
       storageStatus={storageStatus}
       onClose={onClose}
       closeRef={closeRef}
-      onKeyMove={onKeyMove}
+      dnd={dnd}
+      onEdit={onEdit}
     />
   );
   if (!compact)
@@ -679,7 +806,6 @@ export function PlanView({
   storageStatus,
   onMove,
   onEdit,
-  onKeyMove,
 }: {
   trip: TripDetailViewModel;
   plan: PlanViewModel;
@@ -692,16 +818,52 @@ export function PlanView({
   storageStatus: 'saved' | 'memory';
   onMove: (move: PlanDraftMove) => void;
   onEdit: (edit: PlanDraftEdit, expected: PlanDraftActivity) => Promise<boolean>;
-  onKeyMove?: (activityId: string, direction: 'to-day' | 'to-pool') => void;
 }) {
   const days = planDays(trip.startAt, trip.endAt, trip.timezone);
-  const day = selectedDay && days.includes(selectedDay) ? selectedDay : days[0]!;
-  const items = draftActivitiesForDay(activities, day);
+  const day =
+    selectedDay === 'ALL'
+      ? 'ALL'
+      : selectedDay && days.includes(selectedDay)
+        ? selectedDay
+        : days[0]!;
+  const items = day === 'ALL' ? activities : draftActivitiesForDay(activities, day);
   const allPoolItems = unscheduledDraftActivities(activities);
+  const outsideDays = [
+    ...new Set(
+      activities
+        .map((activity) => activity.scheduledDate)
+        .filter((value): value is string => value !== null && !days.includes(value)),
+    ),
+  ].sort();
+  const overviewGroups = [
+    ...days.map((value, index) => ({
+      key: value,
+      label: `Ngày ${index + 1} · ${value.slice(8)}/${value.slice(5, 7)}`,
+      items: draftActivitiesForDay(activities, value),
+    })),
+    ...outsideDays.map((value) => ({
+      key: value,
+      label: `Ngoài chuyến đi · ${value.slice(8)}/${value.slice(5, 7)}/${value.slice(0, 4)}`,
+      items: draftActivitiesForDay(activities, value),
+    })),
+    { key: 'POOL', label: 'Chưa chọn ngày', items: allPoolItems },
+  ];
   const [query, setQuery] = useState('');
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [mapVisible, setMapVisible] = useState(true);
+  const dnd = usePreviewDnd({
+    activities,
+    days: day === 'ALL' ? days : [day],
+    canEdit: plan.permissions.canEdit,
+    plannerOpen,
+    openPlanner: onPlannerOpen,
+    onMove,
+    revealPoolItem: () => setQuery(''),
+  });
   const [editing, setEditing] = useState<PlanDraftActivity | null>(null);
   const editReturnFocus = useRef<HTMLButtonElement | null>(null);
   const addButtonRef = useRef<HTMLButtonElement>(null);
+  const mapButtonRef = useRef<HTMLButtonElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const compact = useCompactPlanner();
   useEffect(() => {
@@ -726,6 +888,7 @@ export function PlanView({
   );
   const closePlanner = () => {
     onPlannerClose();
+    setMapVisible(false);
     window.requestAnimationFrame(() => addButtonRef.current?.focus());
   };
   const closeEditor = () => {
@@ -735,93 +898,98 @@ export function PlanView({
     editReturnFocus.current = trigger;
     setEditing(activity);
   };
-  const onDragEnd = ({ canceled, operation }: DragEndEvent) => {
-    if (canceled || !operation.source || !operation.target) return;
-    const target = operation.target.data as DropData | undefined;
-    if (!target || (target.container !== 'POOL' && target.container !== 'DAY')) return;
-    const activityId = String(operation.source.id);
-    if (target.container === 'POOL') {
-      const targetIndex = target.activityId
-        ? allPoolItems.findIndex((activity) => activity.id === target.activityId)
-        : allPoolItems.length;
-      onMove({
-        activityId,
-        target: { type: 'POOL', index: targetIndex < 0 ? allPoolItems.length : targetIndex },
-      });
-      return;
-    }
-    onMove({ activityId, target: { type: 'DAY', day, index: target.index } });
-  };
-  const keyboardMove = (activityId: string, direction: 'to-day' | 'to-pool') => {
-    onKeyMove?.(activityId, direction);
-  };
+  const overview = day === 'ALL' && (
+    <div className={styles.allDays} role="region" tabIndex={0} aria-label="Hoạt động theo ngày">
+      {overviewGroups.map((group) => {
+        if (group.key === 'POOL' && plannerOpen) return null;
+        return (
+          <section key={group.key}>
+            <h3>{group.label}</h3>
+            {days.includes(group.key) && plannerOpen ? (
+              <TimelineList
+                items={group.items}
+                day={group.key}
+                groupLabel={group.label}
+                timezone={trip.timezone}
+                canEdit={plan.permissions.canEdit}
+                dragEnabled={plan.permissions.canEdit}
+                onEdit={beginEdit}
+                dnd={dnd}
+              />
+            ) : (
+              <ol className={styles.overviewList} aria-label={`Hoạt động ${group.label}`}>
+                {group.items.length ? (
+                  group.items.map((activity, index) => (
+                    <TimelineActivityRow
+                      key={activity.id}
+                      activity={activity}
+                      index={index}
+                      timezone={trip.timezone}
+                      canEdit={plan.permissions.canEdit}
+                      onEdit={(trigger) => beginEdit(activity, trigger)}
+                      dnd={dnd}
+                    />
+                  ))
+                ) : (
+                  <li className={styles.emptyDrop}>Chưa có hoạt động trong nhóm này.</li>
+                )}
+              </ol>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
   return (
     <>
-      <div className={styles.hero}>
-        <TripHero trip={trip} compact variant="schedule" />
-      </div>
       {storageStatus === 'memory' && (
         <Alert tone="warning" live>
           Không thể lưu vào trình duyệt. Bản nháp chỉ được giữ trong bộ nhớ của tab này và sẽ mất
           khi tải lại hoặc đóng tab.
         </Alert>
       )}
-      <div className={styles.days} role="group" aria-label="Ngày trong lịch trình">
-        {days.map((date, index) => (
+      <div className={styles.dayBar}>
+        <div className={styles.days} role="group" aria-label="Ngày trong lịch trình">
+          {days.map((date, index) => (
+            <button
+              key={date}
+              type="button"
+              aria-pressed={date === day}
+              onClick={() => onDayChange(date)}
+            >
+              Ngày {index + 1}
+              <small>
+                {date.slice(8, 10)}/{date.slice(5, 7)}
+              </small>
+            </button>
+          ))}
+          {trip.currentMembership.role === 'OWNER' &&
+            trip.permissions.canUpdate &&
+            trip.lifecycle !== 'ARCHIVED' &&
+            days.length < 4 && (
+              <button
+                type="button"
+                className={styles.addDay}
+                disabled
+                title="Chưa hỗ trợ thay đổi ngày của chuyến đi"
+              >
+                <Icon name="plus" size={18} />
+                Thêm ngày
+              </button>
+            )}
           <button
-            key={date}
             type="button"
-            aria-pressed={date === day}
-            onClick={() => onDayChange(date)}
+            className={styles.allDaysButton}
+            aria-pressed={day === 'ALL'}
+            onClick={() => onDayChange('ALL')}
           >
-            Ngày {index + 1}
-            <small>
-              {date.slice(8, 10)}/{date.slice(5, 7)}
-            </small>
+            Tất cả
           </button>
-        ))}
-        <Button variant="outline" disabled>
-          + Thêm ngày
-        </Button>
-      </div>
-      <div className={styles.metrics}>
-        <div>
-          <span className={styles.metricIcon}>
-            <img src={activityMetric} alt="" />
-          </span>
-          <span>
-            <strong>{activities.length}</strong>Hoạt động
-          </span>
         </div>
-        <div>
-          <span className={styles.metricIcon}>
-            <img src={locationMetric} alt="" />
-          </span>
-          <span>
-            <strong>{plan.selectedLocations.length}</strong>Địa điểm
-          </span>
-        </div>
-        <div>
-          <span className={styles.metricIcon}>
-            <img src={timeMetric} alt="" />
-          </span>
-          <span>
-            <strong>
-              {items.filter((activity) => activity.status === 'COMPLETED').length}/{items.length}
-            </strong>
-            Hoàn tất trong ngày
-          </span>
-        </div>
-        <div>
-          <span className={styles.metricIcon}>
-            <img src={travelMetric} alt="" />
-          </span>
-          <span>
-            <strong>—</strong>Di chuyển · Chưa khả dụng
-          </span>
-        </div>
+        <PlanMetrics trip={trip} plan={{ ...plan, activities }} day={day} />
       </div>
       <DragDropProvider
+        sensors={[PointerSensor]}
         plugins={(defaults) => [
           ...defaults,
           Accessibility.configure({
@@ -843,29 +1011,67 @@ export function PlanView({
             },
           }),
         ]}
-        onDragEnd={onDragEnd}
+        onDragStart={dnd.onDragStart}
+        onDragMove={dnd.onDragMove}
+        onDragEnd={dnd.onDragEnd}
       >
         {!plannerOpen && (
-          <div className={styles.columns}>
+          <div
+            className={`${styles.columns} ${mapVisible ? (mapExpanded ? styles.mapExpanded : '') : styles.timelineOnly}`}
+          >
             <section className={styles.timeline} aria-labelledby="plan-day-title">
               <div className={styles.toolbar}>
-                <h2 id="plan-day-title">Lịch trình ngày {days.indexOf(day) + 1}</h2>
-                <Button variant="outline" disabled>
-                  Hiện bản đồ
+                <h2 id="plan-day-title">{day === 'ALL' ? 'Lịch trình chung' : dayHeading(day)}</h2>
+                <span className={styles.progress}>
+                  {items.filter((a) => a.status === 'COMPLETED').length}/{items.length} hoàn thành
+                </span>
+                <Button
+                  ref={mapButtonRef}
+                  variant="outline"
+                  aria-pressed={mapVisible}
+                  onClick={() => {
+                    if (mapVisible) setMapVisible(false);
+                    else {
+                      setMapExpanded(true);
+                      setMapVisible(true);
+                    }
+                  }}
+                  icon={<Icon name="mapFolded" size={18} />}
+                >
+                  {mapVisible ? 'Ẩn bản đồ' : 'Hiện bản đồ'}
                 </Button>
-                <Button ref={addButtonRef} onClick={onPlannerOpen}>
+                <Button
+                  ref={addButtonRef}
+                  icon={<Icon name="plus" size={18} />}
+                  onClick={onPlannerOpen}
+                >
                   Thêm hoạt động
                 </Button>
               </div>
-              <TimelineList
-                items={items}
-                day={day}
-                timezone={trip.timezone}
-                canEdit={plan.permissions.canEdit}
-                dragEnabled={false}
-                onEdit={beginEdit}
-              />
+              {overview || (
+                <TimelineList
+                  items={items}
+                  day={day}
+                  timezone={trip.timezone}
+                  canEdit={plan.permissions.canEdit}
+                  dragEnabled={plan.permissions.canEdit}
+                  onEdit={beginEdit}
+                  dnd={dnd}
+                />
+              )}
             </section>
+            {mapVisible && (
+              <PlanDayMap
+                trip={trip}
+                plan={{ ...plan, activities }}
+                day={day}
+                compact={!mapExpanded}
+                onClose={() => {
+                  setMapVisible(false);
+                  mapButtonRef.current?.focus();
+                }}
+              />
+            )}
           </div>
         )}
         {plannerOpen && (
@@ -882,10 +1088,22 @@ export function PlanView({
             closeRef={closeRef}
             onClose={closePlanner}
             onEdit={beginEdit}
-            onKeyMove={keyboardMove}
+            dnd={dnd}
+            overview={overview || null}
+            days={days}
           />
         )}
+        <DragOverlay dropAnimation={null}>
+          {dnd.draggingId && (
+            <div className={styles.dragOverlay}>
+              {activities.find((activity) => activity.id === dnd.draggingId)?.title}
+            </div>
+          )}
+        </DragOverlay>
       </DragDropProvider>
+      <span className={styles.srOnly} role="status" aria-live="polite">
+        {dnd.announcement}
+      </span>
       <ActivityEditor
         key={editing?.id ?? 'closed'}
         activity={editing}
@@ -896,6 +1114,8 @@ export function PlanView({
         }
         days={days}
         timezone={trip.timezone}
+        tripStartAt={trip.startAt}
+        tripEndAt={trip.endAt}
         onSave={async (edit, expected) => {
           const saved = await onEdit(edit, expected);
           if (saved) closeEditor();
@@ -915,19 +1135,22 @@ export function PlanPage() {
     </MotionProvider>
   );
 }
+function PlanHeader({ trip }: { trip: TripDetailViewModel }) {
+  return (
+    <div className={styles.hero}>
+      <TripHero trip={trip} compact variant="landscape" />
+    </div>
+  );
+}
 function GatewayPlanPage() {
   const { tripId = '' } = useParams();
   const snapshot = useTripPlanSnapshot(tripId, 'success');
   return (
     <section className={styles.page} data-flow="plan-server">
-      <div className={styles.breadcrumb}>
-        <Link to={paths.trip(tripId)}>Tổng quan chuyến đi</Link>
-        <span>›</span>
-        <h1>Lịch trình</h1>
-      </div>
+      {snapshot.state.status !== 'ready' && <h1 className={styles.srOnly}>Lịch trình</h1>}
       {snapshot.state.status === 'ready' ? (
         <>
-          <TripHero trip={snapshot.state.trip} compact variant="landscape" />
+          <PlanHeader trip={snapshot.state.trip} />
           <GatewayPlanPanel
             key={`${tripId}:${snapshot.state.trip.currentMembership.id}`}
             trip={snapshot.state.trip}
@@ -990,11 +1213,7 @@ function PreviewPlanPage() {
       data-local-draft="true"
       data-node-id="20:236"
     >
-      <div className={styles.breadcrumb}>
-        <Link to={paths.trip(tripId)}>Tổng quan chuyến đi</Link>
-        <span aria-hidden="true">›</span>
-        <h1>Lịch trình</h1>
-      </div>
+      {!(trip && effectivePlan) && <h1 className={styles.srOnly}>Lịch trình</h1>}
       {error ? (
         <ContentState
           state={error.code === 'SERVICE_UNAVAILABLE' && !error.retryable ? 'unavailable' : 'error'}
@@ -1006,6 +1225,7 @@ function PreviewPlanPage() {
         <ContentState state="loading" headingLevel={2} />
       ) : trip && effectivePlan ? (
         <>
+          <PlanHeader trip={trip} />
           {gateway && (
             <div>
               <Button
@@ -1073,7 +1293,7 @@ function PreviewPlanPage() {
               <PlanView
                 trip={trip}
                 plan={
-                  draft.needsReview || gatewayBusy
+                  draft.needsReview || gatewayBusy || trip.lifecycle === 'ARCHIVED'
                     ? {
                         ...effectivePlan,
                         permissions: { ...effectivePlan.permissions, canEdit: false },
@@ -1089,20 +1309,6 @@ function PreviewPlanPage() {
                 storageStatus={draft.storageStatus}
                 onMove={draft.move}
                 onEdit={draft.edit}
-                onKeyMove={(activityId, direction) =>
-                  draft.move(
-                    direction === 'to-pool'
-                      ? { activityId, target: { type: 'POOL' } }
-                      : {
-                          activityId,
-                          target: {
-                            type: 'DAY',
-                            day: day ?? planDays(trip.startAt, trip.endAt, trip.timezone)[0]!,
-                            index: 0,
-                          },
-                        },
-                  )
-                }
               />
             </>
           )}

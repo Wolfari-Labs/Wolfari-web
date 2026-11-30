@@ -1,0 +1,54 @@
+.panel {
+  z-index: 130;
+  width: var(--radix-popover-trigger-width);
+  max-width: var(--radix-popover-content-available-width);
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 16px;
+  background: var(--v2-white);
+  color: var(--v2-ink);
+  font: 600 15px/22px var(--v2-font);
+  box-shadow: var(--v2-shadow-float), var(--v2-inset);
+  overscroll-behavior: contain;
+}
+.status {
+  padding: 8px 10px;
+  margin: 0;
+  color: var(--v2-sub);
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.option[aria-selected='true'] {
+  background: var(--v2-sky);
+}
+.option svg {
+  flex-shrink: 0;
+  color: var(--v2-blue-text);
+}
+.option strong,
+.option small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.option small,
+.credit {
+  color: var(--v2-sub);
+  font-size: 12px;
+  line-height: 17px;
+}
+.credit {
+  margin: 4px 10px;
+}

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CREATE_TRIP_DRAFT_KEY,
   clearCreateTripDraft,
@@ -21,6 +21,9 @@ import type { ActivityViewModel, DressCodeViewModel, PackingItemViewModel, Selec
 afterEach(() => window.sessionStorage.clear());
 
 describe('Create Trip draft contract', () => {
+  beforeEach(() => vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-10-19T17:00:00Z')));
+  afterEach(() => vi.restoreAllMocks());
+
   it('trims for validation, accepts same-day travel and rejects reversed dates', () => {
     expect(validateCreateTripDraft({ ...emptyCreateTripDraft(), name: '  ' })).toMatchObject({ name: expect.any(String), startDate: expect.any(String), endDate: expect.any(String) });
     expect(validateCreateTripDraft({ ...emptyCreateTripDraft(), name: ' Đà Nẵng ', destination: 'Đà Nẵng', startDate: '2026-10-20', endDate: '2026-10-20' })).toEqual({});
@@ -38,6 +41,24 @@ describe('Create Trip draft contract', () => {
       timezone: 'Asia/Ho_Chi_Minh',
       clientRequestId: draft.clientRequestId,
     });
+  });
+
+  it('allows four inclusive days across a year boundary and rejects invalid or longer dates', () => {
+    const draft = {
+      ...emptyCreateTripDraft(),
+      name: 'Chuyến đi',
+      destination: 'Huế',
+      startDate: '2027-12-30',
+      endDate: '2028-01-02',
+    };
+    expect(validateCreateTripDraft(draft)).toEqual({});
+    expect(createTripIntentFromDraft(draft).endAt).toBe('2028-01-03T00:00:00+07:00');
+    expect(validateCreateTripDraft({ ...draft, endDate: '2028-01-03' }).endDate).toBe(
+      'Chuyến đi tối đa 4 ngày.',
+    );
+    expect(validateCreateTripDraft({ ...draft, startDate: '2027-02-29' }).startDate).toBe(
+      'Ngày không hợp lệ.',
+    );
   });
 
   it('restores only the versioned tab draft and clears it explicitly', () => {
@@ -64,7 +85,7 @@ const location = (id: string, latitude: string | null, longitude: string | null)
 
 describe('read-only Plan projection selectors', () => {
   it('groups dress code by trip, day and activity with a truthful missing-activity fallback', () => {
-    const base = { tripId: 'trip', planDate: null, activityId: null, description: null, publicDescription: null, source: 'MANUAL' as const, planVersion: 1 };
+    const base = { tripId: 'trip', planDate: null, activityId: null, description: null, publicDescription: null, source: 'MANUAL' as const, planVersion: 1, referenceImageAvailable: false };
     const items: DressCodeViewModel[] = [
       { ...base, id: '3', scopeType: 'ACTIVITY', activityId: 'missing', label: 'Missing' },
       { ...base, id: '2', scopeType: 'DAY', planDate: '2026-09-22', label: 'Day' },

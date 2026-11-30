@@ -10,12 +10,14 @@ import type { ReadResult } from '../../shared/types/result';
 import { ContentState } from '../../shared/components/ContentState';
 import { Alert } from '../../shared/components/Alert';
 import { Button } from '../../shared/components/Button';
+import { PageBreadcrumb } from '../../shared/components/PageBreadcrumb';
 import { paths } from '../../app/route-paths';
 import { toDomainError } from '../../shared/lib/runtime-validation';
-import { formatVnd } from '../fund/GatewayFundPage';
-import styles from './TripOverviewPage.module.css';
-
-const fundStatus = { OPEN: 'Đang mở', CLOSING: 'Đang chốt', CLOSED: 'Đã đóng' } as const;
+import { OverviewFundSummary } from './components/OverviewFundSummary';
+import { OverviewFareSummary } from './components/OverviewFareSummary';
+import { OverviewJourneyMap } from './components/OverviewJourneyMap';
+import { TripWeatherSummary } from '../weather/TripWeather';
+import styles from './TripDashboard.module.css';
 
 export function GatewayOverview() {
   const { tripId = '' } = useParams();
@@ -92,27 +94,8 @@ export function GatewayOverview() {
       onRetry={() => void fundQuery.refetch()}
       headingLevel={2}
     />
-  ) : fundQuery.data === null ? (
-    <>
-      <p className={styles.summaryDetail}>Chưa bật quỹ nhóm.</p>
-      <Link className={styles.summaryLink} to={paths.fund(tripId)}>
-        Mở quỹ nhóm
-      </Link>
-    </>
-  ) : fundQuery.data ? (
-    <>
-      <p className={styles.summaryValue}>{formatVnd(fundQuery.data.budget_amount)}</p>
-      <p className={styles.summaryDetail}>Quỹ TEST · {fundStatus[fundQuery.data.status]}</p>
-      <p className={styles.summaryDetail}>
-        Số dư ghi sổ: {formatVnd(fundQuery.data.current_balance)}
-      </p>
-      <p className={styles.summaryDetail}>
-        Khả dụng: {formatVnd(fundQuery.data.available_balance)}
-      </p>
-      <Link className={styles.summaryLink} to={paths.fund(tripId)}>
-        Mở quỹ nhóm
-      </Link>
-    </>
+  ) : fundQuery.data !== undefined ? (
+    <OverviewFundSummary fund={fundQuery.data} />
   ) : (
     <ContentState state="unavailable" headingLevel={2} />
   );
@@ -124,11 +107,11 @@ export function GatewayOverview() {
 
   return (
     <section className={styles.page} data-flow="trip-overview" data-node-id="3:31">
-      <div className={styles.breadcrumb}>
-        <Link to={paths.trips}>Chuyến đi của tôi</Link>
-        <span aria-hidden="true">›</span>
-        <h1>Tổng quan chuyến đi</h1>
-      </div>
+      <PageBreadcrumb
+        className={styles.breadcrumb}
+        items={[{ label: 'Chuyến đi của tôi', to: paths.trips }]}
+        current="Tổng quan chuyến đi"
+      />
       {tripQuery.isPending ? (
         <ContentState state="loading" headingLevel={2} />
       ) : tripError ? (
@@ -156,22 +139,21 @@ export function GatewayOverview() {
           plan={plan}
           onRetry={() => void planQuery.refetch()}
           fundContent={fundContent}
+          mapContent={<OverviewJourneyMap key={tripId} trip={displayTrip} plan={plan} />}
           memberFeedback={memberFeedback}
-          mapContent={
-            <>
-              <p>Xem các địa điểm có trong lịch trình trên trang bản đồ.</p>
-              <Link className={styles.summaryLink} to={paths.map(tripId)}>
-                Xem bản đồ địa điểm
-              </Link>
-            </>
-          }
+          weatherContent={(date) => (
+            <TripWeatherSummary
+              trip={displayTrip}
+              plan={plan.status === 'ready' ? plan.data : null}
+              date={date}
+            />
+          )}
           fareContent={
-            <>
-              <p>Dữ liệu giá và ngưỡng theo dõi được hiển thị ở trang riêng khi có bản ghi.</p>
-              <Link className={styles.summaryLink} to={paths.priceWatch(tripId)}>
-                Xem dữ liệu theo dõi giá vé
-              </Link>
-            </>
+            <OverviewFareSummary
+              key={`${tripId}:${actor}`}
+              tripId={tripId}
+              actor={displayTrip.currentMembership.userId}
+            />
           }
         />
       )}

@@ -1,7 +1,12 @@
 import type { PlanCommand } from '../hooks/use-plan-commands';
 import type { ActivityCreateInput, ActivityUpdateFields, PlanRepository } from './plan';
+import { parsePreparationIntent, type PreparationIntent } from './preparation';
+import { restorePlanArrangementCommand, type PlanArrangementIntent } from './plan-arrangement';
 
 export type PlanCommandIntent =
+  | PlanArrangementIntent
+  | { kind: 'preparation'; intent: PreparationIntent }
+  | { kind: 'recommendation-apply'; recommendationId: string; itemIds: readonly string[] }
   | { kind: 'create'; activity: ActivityCreateInput }
   | { kind: 'update'; activityId: string; fields: ActivityUpdateFields }
   | { kind: 'delete'; activityId: string }
@@ -63,6 +68,46 @@ export function restorePlanCommand(
 ): PlanCommand | null {
   if (!identifier(tripId) || !record(payload)) return null;
   switch (payload.kind) {
+    case 'arrange':
+      return restorePlanArrangementCommand(repository, tripId, payload);
+    case 'preparation': {
+      if (!keys(payload, ['kind', 'intent']) || !repository.mutatePreparation) return null;
+      // Never replay the historical PUT /assignment as a new PATCH with the old key.
+      if (
+        record(payload.intent) &&
+        payload.intent.operation === 'packing-assignment' &&
+        parsePreparationIntent({ ...payload.intent, operation: 'packing-assign' })
+      )
+        return async () => ({
+          status: 'error',
+          error: {
+            code: 'VERSION_CONFLICT',
+            correlationId: null,
+            retryable: false,
+          },
+        });
+      const intent = parsePreparationIntent(payload.intent);
+      if (!intent) return null;
+      return (context) => repository.mutatePreparation!({ ...context, tripId, intent });
+    }
+    case 'recommendation-apply': {
+      if (
+        !keys(payload, ['kind', 'recommendationId', 'itemIds']) ||
+        typeof payload.recommendationId !== 'string' ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(payload.recommendationId) ||
+        !Array.isArray(payload.itemIds) ||
+        payload.itemIds.length < 1 ||
+        payload.itemIds.length > 100 ||
+        !payload.itemIds.every((id) => typeof id === 'string' && /^[0-9a-f]{24}$/.test(id)) ||
+        new Set(payload.itemIds).size !== payload.itemIds.length ||
+        !repository.recommendations
+      )
+        return null;
+      const recommendationId = payload.recommendationId,
+        itemIds = [...payload.itemIds];
+      return (context) =>
+        repository.recommendations!.apply({ ...context, tripId, recommendationId, itemIds });
+    }
     case 'create': {
       if (!keys(payload, ['kind', 'activity']) || !repository.createActivity) return null;
       const activity = fields(payload.activity, true);

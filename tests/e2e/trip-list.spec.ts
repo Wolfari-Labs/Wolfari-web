@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { expectMinimumHitTargets } from '../hit-target';
 
 const trips = [
   { id: '11111111-1111-4111-8111-111111111111', name: 'Đà Nẵng – Hội An' },
@@ -11,6 +12,12 @@ const trips = [
 const tripIds = trips.map((trip) => trip.id);
 const articles = (page: Page) => page.locator('article[data-trip-id]');
 const filters = (page: Page) => page.getByRole('group', { name: 'Trạng thái chuyến đi' });
+const sortMenu = (page: Page) => page.getByRole('combobox', { name: 'Sắp xếp chuyến đi' });
+
+async function chooseSort(page: Page, label: string) {
+  await sortMenu(page).click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 
 async function ready(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: 'Chuyến đi của tôi' })).toBeVisible();
@@ -34,12 +41,6 @@ async function choosePreview(page: Page, preview: 'shell' | 'trip-list', scenari
   await controls
     .getByLabel(preview === 'shell' ? 'Trạng thái preview' : 'Trạng thái danh sách')
     .selectOption(scenario);
-}
-
-async function openSearch(page: Page) {
-  const disclosure = page.getByRole('button', { name: 'Tìm kiếm và sắp xếp' });
-  if ((await disclosure.isVisible()) && (await disclosure.getAttribute('aria-expanded')) !== 'true')
-    await disclosure.click();
 }
 
 async function loadedImages(page: Page) {
@@ -114,42 +115,40 @@ for (const viewport of [
     await expect(
       filters(page).getByRole('button', { name: 'Tất cả · 6', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
-    const header = page.locator(
-      'header[data-node-id="135:483"]:visible, header[data-node-id="779:6442"]:visible',
-    );
+    const header = page.getByRole('banner');
     await expect(header).toHaveCount(1);
     const desktop = viewport.width > 768;
-    expect(Math.round((await header.boundingBox())!.height)).toBe(desktop ? 76 : 72);
-    const targets = await page
-      .locator(
+    expect(Math.round((await header.boundingBox())!.height)).toBe(desktop ? 76 : 64);
+    await expectMinimumHitTargets(
+      page.locator(
         'button:visible:not(:disabled), a:visible, input:visible, select:visible, summary:visible',
-      )
-      .evaluateAll((elements) =>
-        elements.map((element) => {
-          const box = element.getBoundingClientRect();
-          return {
-            name: element.getAttribute('aria-label') || element.textContent || element.tagName,
-            width: box.width,
-            height: box.height,
-          };
-        }),
-      );
-    for (const target of targets) {
-      expect(target.width, target.name).toBeGreaterThanOrEqual(44);
-      expect(target.height, target.name).toBeGreaterThanOrEqual(44);
-    }
+      ),
+    );
     const boxes = await articles(page).evaluateAll((elements) =>
       elements.map((item) => {
         const box = item.getBoundingClientRect();
         return { x: box.x, y: box.y, width: box.width };
       }),
     );
-    if (viewport.width === 1440) {
-      for (const [key, expected] of Object.entries({ x: 64, y: 372, width: 416 }))
-        expect(
-          Math.abs(boxes[0]![key as keyof (typeof boxes)[number]] - expected),
-          `Figma first trip card ${key}`,
-        ).toBeLessThanOrEqual(4);
+    const columns = viewport.width >= 1000 ? 3 : desktop ? 2 : 1;
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeCloseTo(boxes[0]!.width, 0);
+      if (index % columns > 0) {
+        expect(box.y).toBeCloseTo(boxes[index - 1]!.y, 0);
+        expect(box.x).toBeGreaterThan(boxes[index - 1]!.x);
+      } else if (index > 0) {
+        expect(box.x).toBeCloseTo(boxes[0]!.x, 0);
+        expect(box.y).toBeGreaterThan(boxes[index - 1]!.y);
+      }
+    }
+    if (viewport.width >= 1000) {
+      const statusBox = (await filters(page).boundingBox())!;
+      const search = page.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' });
+      const searchBox = (await search.boundingBox())!;
+      const sortBox = (await sortMenu(page).boundingBox())!;
+      expect(searchBox.x).toBeGreaterThan(statusBox.x + statusBox.width);
+      expect(sortBox.x).toBeGreaterThan(searchBox.x + searchBox.width);
+      expect(searchBox.y).toBeCloseTo(sortBox.y, 0);
     }
     if (desktop) {
       expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(
@@ -158,16 +157,6 @@ for (const viewport of [
       expect(
         await page.locator('main').evaluate((element) => getComputedStyle(element).overflowY),
       ).toBe('auto');
-      const columns = viewport.width > 1000 ? 3 : 2;
-      for (let index = 1; index < columns; index++) {
-        expect(boxes[index]!.y).toBeCloseTo(boxes[0]!.y, 0);
-        expect(boxes[index]!.x).toBeGreaterThan(boxes[index - 1]!.x);
-      }
-      expect(boxes[columns]!.y).toBeGreaterThan(boxes[0]!.y);
-      if (viewport.height === 520)
-        expect(
-          Math.round((await page.locator('header[data-node-id="65:548"]').boundingBox())!.height),
-        ).toBe(174);
       await page.screenshot({ path: info.outputPath('trip-list.png') });
       await articles(page).last().scrollIntoViewIfNeeded();
       await expect(articles(page).last()).toBeInViewport();
@@ -177,10 +166,11 @@ for (const viewport of [
         0,
       );
       expect(await page.evaluate(() => scrollY)).toBe(0);
-      expect(Math.round((await header.boundingBox())!.y)).toBe(0);
+      // The V2 top nav floats 20px below the viewport edge (Figma 930:6745).
+      expect(Math.round((await header.boundingBox())!.y)).toBe(20);
     } else {
-      const logo = (await header.locator('img[alt="Wolfari"]').boundingBox())!;
-      expect(Math.round(logo.x)).toBe(16);
+      const logo = (await header.getByRole('img', { name: 'Wolfari' }).boundingBox())!;
+      expect(Math.round(logo.x)).toBe(viewport.width <= 360 ? 20 : 24);
       const menu = header.getByRole('button', { name: 'Mở điều hướng chính' });
       const account = header.getByRole('link', { name: /Hồ sơ cá nhân/ });
       expect((await account.boundingBox())!.x).toBeGreaterThan(logo.x + logo.width);
@@ -194,8 +184,6 @@ for (const viewport of [
       await expect(
         page.getByRole('navigation', { name: 'Điều hướng Mobile', exact: true }),
       ).toHaveCount(0);
-      for (let index = 1; index < boxes.length; index++)
-        expect(boxes[index]!.y).toBeGreaterThan(boxes[index - 1]!.y);
       const statusGroup = filters(page);
       expect(await statusGroup.evaluate((element) => getComputedStyle(element).overflowX)).toBe(
         'auto',
@@ -225,9 +213,8 @@ for (const width of [1440, 402]) {
     const apiCalls = watchApi(page);
     await page.goto('/trips');
     await ready(page);
-    await openSearch(page);
     const search = page.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' });
-    const sort = page.getByLabel('Sắp xếp chuyến đi');
+    const sort = sortMenu(page);
     await search.fill('dA NANG');
     await expectIds(page, [tripIds[0]!]);
     await search.fill('ĐÀ LẠT');
@@ -245,7 +232,14 @@ for (const width of [1440, 402]) {
       await expect(button).toHaveAttribute('aria-pressed', 'true');
       await expectIds(page, ids);
     }
-    await sort.selectOption('start-asc');
+    await sort.press('Enter');
+    await expect(
+      page.getByRole('option', { name: 'Sắp xếp: Mặc định', selected: true }),
+    ).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('option', { name: 'Ngày khởi hành: Tăng dần' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(sort).toBeFocused();
     await expectIds(page, [
       tripIds[5]!,
       tripIds[4]!,
@@ -254,7 +248,7 @@ for (const width of [1440, 402]) {
       tripIds[2]!,
       tripIds[3]!,
     ]);
-    await sort.selectOption('start-desc');
+    await chooseSort(page, 'Ngày khởi hành: Giảm dần');
     await expectIds(page, [
       tripIds[3]!,
       tripIds[2]!,
@@ -263,24 +257,32 @@ for (const width of [1440, 402]) {
       tripIds[4]!,
       tripIds[5]!,
     ]);
-    await sort.selectOption('listed');
+    await sort.click();
+    await expect(
+      page.getByRole('option', { name: 'Ngày khởi hành: Giảm dần', selected: true }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(sort).toBeFocused();
+    await chooseSort(page, 'Sắp xếp: Mặc định');
     await expectIds(page, tripIds);
     await search.fill('Không có hành trình này');
     await expect(page.getByRole('heading', { name: 'Không có chuyến đi phù hợp' })).toBeVisible();
     await page.getByRole('button', { name: 'Xóa bộ lọc', exact: true }).click();
     await expect(search).toHaveValue('');
-    await expect(sort).toHaveValue('listed');
+    await expect(sort).toHaveText('Sắp xếp: Mặc định');
     await expectIds(page, tripIds);
     await expect(
       filters(page).getByRole('button', { name: 'Tất cả · 6', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
     if (width > 768) {
-      await expect(page.getByRole('link', { name: 'Tạo chuyến đi', exact: true })).toHaveAttribute(
-        'href',
-        '/trips/new',
-      );
+      await expect(
+        page
+          .getByRole('region', { name: 'Danh sách chuyến đi' })
+          .getByRole('link', { name: 'Tạo chuyến đi', exact: true }),
+      ).toHaveAttribute('href', '/trips/new');
+      // A26 (UI declutter): the three locked placeholder filters were removed, not just disabled.
       for (const label of ['Vai trò: Tất cả', 'Thời gian', 'Bộ lọc'])
-        await expect(page.getByRole('button', { name: label, exact: true })).toBeDisabled();
+        await expect(page.getByRole('button', { name: label, exact: true })).toHaveCount(0);
       for (const action of await articles(page).getByRole('button').all())
         await expect(action).toBeEnabled();
     } else
@@ -298,11 +300,10 @@ for (const width of [1440, 402]) {
     const apiCalls = watchApi(page);
     await page.goto('/trips');
     await ready(page);
-    await openSearch(page);
     const search = page.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' });
-    const sort = page.getByLabel('Sắp xếp chuyến đi');
+    const sort = sortMenu(page);
     await search.fill('Đà');
-    await sort.selectOption('start-desc');
+    await chooseSort(page, 'Ngày khởi hành: Giảm dần');
     await filters(page).getByRole('button', { name: 'Sắp tới · 3', exact: true }).click();
     await expectIds(page, [tripIds[2]!]);
     for (const [scenario, message] of [
@@ -319,7 +320,7 @@ for (const width of [1440, 402]) {
       ).toBeVisible();
       await expect(articles(page)).toHaveCount(0);
       await expect(search).toHaveValue('Đà');
-      await expect(sort).toHaveValue('start-desc');
+      await expect(sort).toHaveText('Ngày khởi hành: Giảm dần');
       await expect(filters(page).getByRole('button', { name: /^Sắp tới/ })).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -351,14 +352,13 @@ test('Trip List preserves filter search and sort across viewport changes', async
   await page.goto('/trips');
   await ready(page);
   await page.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' }).fill('Đà');
-  await page.getByLabel('Sắp xếp chuyến đi').selectOption('start-desc');
+  await chooseSort(page, 'Ngày khởi hành: Giảm dần');
   await filters(page).getByRole('button', { name: 'Sắp tới · 3', exact: true }).click();
   await expectIds(page, [tripIds[2]!]);
   for (const width of [402, 820, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
-    await openSearch(page);
     await expect(page.getByRole('searchbox', { name: 'Tìm chuyến đi theo tên' })).toHaveValue('Đà');
-    await expect(page.getByLabel('Sắp xếp chuyến đi')).toHaveValue('start-desc');
+    await expect(sortMenu(page)).toHaveText('Ngày khởi hành: Giảm dần');
     await expect(
       filters(page).getByRole('button', { name: 'Sắp tới · 3', exact: true }),
     ).toHaveAttribute('aria-pressed', 'true');
@@ -412,7 +412,7 @@ test('Trip List Mobile drawer keyboard backdrop and same-route navigation restor
   await expect.poll(async () => (await drawer.boundingBox())?.x).toBe(0);
   const box = (await drawer.boundingBox())!;
   expect(box.x).toBe(0);
-  expect(Math.round(box.width)).toBe(Math.round(Math.min(300, 402 * 0.86)));
+  expect(Math.round(box.width)).toBe(Math.round(Math.min(320, 402 * 0.86)));
   await expect(drawer.getByRole('button', { name: 'Đóng điều hướng chính' })).toBeFocused();
   expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
   for (let index = 0; index < 8; index++) {
@@ -464,11 +464,7 @@ test('Trip List route aliases preserve layout and authenticated permission polic
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
-    expect(
-      Math.round(
-        (await page.locator('header[data-node-id="135:483"]:visible').boundingBox())!.height,
-      ),
-    ).toBe(76);
+    expect(Math.round((await page.getByRole('banner').boundingBox())!.height)).toBe(76);
     expect(
       await page.locator('main').evaluate((element) => getComputedStyle(element).overflowY),
     ).toBe('auto');

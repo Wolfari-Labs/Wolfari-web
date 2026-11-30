@@ -1,7 +1,12 @@
 import type { GatewayHttpClient } from '../http/http-client';
 import * as d from '../http/decode';
+import { ApiError } from '../http/api-error';
 import { cursorPage } from '../http/cursor-page';
 import {
+  flightProviders,
+  cabinClasses,
+  journeyTypes,
+  type PriceWatchCapabilities,
   runtimeStatuses,
   validateWatchFields,
   type RuntimeWatch,
@@ -28,7 +33,7 @@ export function decodeWatch(value: unknown, tripId: string): RuntimeWatch {
     version: d.version(r.version),
     expiresAt: d.instant(r.expires_at),
     fields: {
-      provider: d.enumeration(q.provider, ['MOCK_FLIGHT']),
+      provider: d.enumeration(q.provider, flightProviders),
       origin: d.string(q.origin),
       destination: d.string(q.destination),
       departure_date: d.string(q.departure_date),
@@ -50,8 +55,45 @@ export function decodeWatch(value: unknown, tripId: string): RuntimeWatch {
   validateWatchFields(result.fields);
   return result;
 }
+/** Strict `Capabilities`: known enums only, unique lists, counts 0–9, a usable source when available. */
+export function decodeCapabilities(value: unknown): PriceWatchCapabilities {
+  const r = d.object(value);
+  const list = <const T extends readonly string[]>(raw: unknown, choices: T): T[number][] => {
+    const items = d.list(raw, (item) => d.enumeration(item, choices));
+    if (new Set(items).size !== items.length) throw Error('Duplicate capability');
+    return items;
+  };
+  const count = (raw: unknown) => {
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 0 || raw > 9)
+      throw Error('Invalid capability count');
+    return raw;
+  };
+  const result: PriceWatchCapabilities = {
+    provider: d.enumeration(r.provider, flightProviders),
+    available: d.boolean(r.available),
+    journeyTypes: list(r.journey_types, journeyTypes),
+    cabinClasses: list(r.cabin_classes, cabinClasses),
+    maxAdults: count(r.max_adults),
+    maxChildren: count(r.max_children),
+    maxInfants: count(r.max_infants),
+    maxPassengers: count(r.max_passengers),
+    currencies: list(r.currencies, ['VND'] as const),
+  };
+  if (
+    result.available &&
+    (!result.journeyTypes.length ||
+      !result.cabinClasses.length ||
+      result.maxAdults < 1 ||
+      result.maxPassengers < 1 ||
+      !result.currencies.includes('VND'))
+  )
+    throw Error('Unusable capabilities');
+  return result;
+}
 export function decodeObservation(value: unknown): RuntimeObservation {
   const r = d.object(value);
+  const metadata =
+    r.fare_metadata && typeof r.fare_metadata === 'object' ? d.object(r.fare_metadata) : {};
   d.enumeration(r.currency, ['VND']);
   return {
     id: d.uuid(r.id),
@@ -59,6 +101,13 @@ export function decodeObservation(value: unknown): RuntimeObservation {
     provider: d.string(r.provider),
     observedAt: d.instant(r.observed_at),
     fetchedAt: d.instant(r.fetched_at),
+    providerFoundAt:
+      typeof metadata.provider_found_at === 'string' ? d.instant(metadata.provider_found_at) : null,
+    providerExpiresAt:
+      typeof metadata.provider_expires_at === 'string'
+        ? d.instant(metadata.provider_expires_at)
+        : null,
+    dataKind: typeof metadata.data_kind === 'string' ? metadata.data_kind : null,
   };
 }
 export function createRuntimePriceWatchRepository(client: GatewayHttpClient) {
@@ -68,6 +117,22 @@ export function createRuntimePriceWatchRepository(client: GatewayHttpClient) {
     return q;
   };
   return {
+    /**
+     * What the configured fare source supports, or null when the Gateway predates
+     * `GET /price-watch-capabilities` (404): the form then keeps its earlier behaviour.
+     */
+    async capabilities(signal?: AbortSignal): Promise<PriceWatchCapabilities | null> {
+      try {
+        const response = await client.read(
+          '/api/v1/price-watch-capabilities',
+          signal ? { signal } : {},
+        );
+        return decodeCapabilities(response.data);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
     async list(tripId: string, cursor: string | null, signal?: AbortSignal) {
       return cursorPage(
         await client.read(

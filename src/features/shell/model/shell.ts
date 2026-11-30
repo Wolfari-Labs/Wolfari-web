@@ -26,7 +26,15 @@ export type ShellSection =
   | 'tools';
 
 export interface ShellSnapshot {
-  viewer: { id?: string; fullName: string; version: number; systemRole: 'USER' | 'ADMIN' } | null;
+  viewer:
+    | {
+        id?: string;
+        fullName: string;
+        version: number;
+        systemRole: 'USER' | 'ADMIN';
+        hasAvatar: boolean;
+      }
+    | null;
   trip: {
     id: string;
     planVersion: number;
@@ -34,14 +42,6 @@ export interface ShellSnapshot {
     exportRevision: number;
     permissions: { canRead: boolean; canUpdate: boolean };
   } | null;
-}
-
-// Reserved for future verified write contracts; this read-only shell exposes no mutations.
-export interface MutationIntent {
-  idempotencyKey: string;
-  expectedPlanVersion: number;
-  expectedMembershipRevision: number;
-  expectedExportRevision: number;
 }
 
 export const scenarios: readonly ShellScenario[] = [

@@ -1,0 +1,89 @@
+.wrapper {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+}
+.map {
+  height: 380px;
+  width: 100%;
+  z-index: 0;
+  border-radius: var(--radius-12);
+}
+.notice {
+  padding: 24px;
+  min-height: 160px;
+  background: var(--color-surface);
+}
+.embeddedNotice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  text-align: center;
+}
+.embeddedNotice p {
+  margin: 8px 0 0;
+}
+/* Fill communicates the itinerary status; an outer ring marks the place being viewed. */
+.pin {
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--v2-white, #fff);
+  background: var(--v2-muted);
+  border-radius: 50%;
+  box-shadow: 0 12px 14px rgb(92 122 199 / 18%);
+  color: var(--v2-white, #fff);
+  font-family: var(--v2-font, inherit);
+  font-weight: 700;
+}
+.saved {
+  background: var(--map-saved-pin-fill, var(--v2-violet-text));
+}
+.scheduled {
+  background: var(--v2-success-text);
+}
+.viewed {
+  box-shadow:
+    0 0 0 4px var(--map-viewed-pin-ring, var(--v2-blue)),
+    0 12px 14px rgb(92 122 199 / 18%);
+}
+.pin:focus-visible {
+  outline: 3px solid var(--focus-color, #006b92);
+  outline-offset: 3px;
+}
+.draftPin {
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--v2-blue-text, #2f63c4);
+  border-radius: 50%;
+  background: var(--v2-white, #fff);
+  box-shadow: 0 4px 12px rgb(40 68 113 / 30%);
+}
+.draftPin::after {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--v2-blue-text, #2f63c4);
+  content: '';
+}
+@media (max-width: 600px) {
+  .map {
+    height: 300px;
+  }
+}
+/* MAP-POI route line: solid for a routed estimate, dashed for a straight-line fallback. */
+.route,
+.routeEstimated {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Unnumbered marker for a group of unselected places. */
+.cluster {
+  display: grid;
+  place-items: center;
+  border: 3px solid rgb(255 255 255 / 0.9);
+  border-radius: 50%;
+  background: var(--v2-muted);
+  box-shadow: 0 0 0 4px rgb(101 110 129 / 22%);
+}

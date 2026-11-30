@@ -1,0 +1,30 @@
+.picker {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-action-text);
+  border-radius: 6px;
+}
+.picker:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: -2px;
+}
+.picker:disabled {
+  color: var(--color-control-disabled-text);
+}
+.calendar {
+  z-index: 130;
+  width: min(20rem, calc(100vw - 20px));
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: var(--v2-radius-thumb);
+  background: var(--v2-white);
+  color: var(--v2-ink);
+  font-family: var(--v2-font);
+  box-shadow: var(--v2-shadow-float), var(--v2-inset);
+}

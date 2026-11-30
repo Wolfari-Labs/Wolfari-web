@@ -1,5 +1,5 @@
 import asset0 from './figma/ac8db.svg';
-import asset1 from './figma/44363.png';
+import asset1 from './wolfi/wolfari-wordmark.webp';
 import asset2 from './figma/24d7e.png';
 import asset3 from './figma/92234.svg';
 import asset4 from './figma/ff747.svg';
@@ -8,7 +8,7 @@ import asset6 from './figma/0e16c.svg';
 import asset7 from './figma/d4edd.svg';
 import asset8 from './figma/5290c.svg';
 import asset9 from './figma/28f71.svg';
-import asset10 from './figma/4ff86.png';
+import asset10 from './wolfi/wolfi-map.webp';
 import asset11 from './figma/4151c.svg';
 import asset12 from './figma/f892f.svg';
 import asset13 from './figma/ea811.svg';

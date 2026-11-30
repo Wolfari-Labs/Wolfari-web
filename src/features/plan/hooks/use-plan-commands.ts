@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { DomainError } from '../../../shared/types/result';
 import type { PlanCommandResult } from '../model/plan';
 
@@ -7,7 +7,13 @@ export interface PlanCommandContext {
   readonly idempotencyKey: string;
   readonly signal: AbortSignal;
 }
-export type PlanCommand = (context: PlanCommandContext) => Promise<PlanCommandResult<unknown>>;
+/** Frontend orchestration metadata; never serialized as a Backend response/payload. */
+export type PlanCommandOutcome = PlanCommandResult<unknown> & {
+  readonly partialFailure?: boolean;
+};
+export type PlanCommand = ((context: PlanCommandContext) => Promise<PlanCommandOutcome>) & {
+  arrangement?: true;
+};
 type Status = 'idle' | 'pending' | 'success' | 'error' | 'conflict' | 'unknown';
 interface Attempt {
   command: PlanCommand;
@@ -22,18 +28,20 @@ const unavailable: DomainError = {
 };
 
 /** Commands must close over an immutable copy of the user's submitted fields. */
-export function usePlanCommands({
+export function useOwnedPlanCommands({
   tripId,
   planVersion,
   refresh,
   recoveryScope,
   restoreCommand,
+  enabled = true,
 }: {
   tripId: string;
   planVersion: number;
   refresh: () => Promise<boolean>;
   recoveryScope?: string;
   restoreCommand?: (payload: unknown) => PlanCommand | null;
+  enabled?: boolean;
 }) {
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<DomainError | null>(null);
@@ -41,6 +49,7 @@ export function usePlanCommands({
   const [canRetryUnknown, setCanRetryUnknown] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [recoveryAvailable, setRecoveryAvailable] = useState(true);
+  const [partialFailure, setPartialFailure] = useState(false);
   const restorer = useRef(restoreCommand);
   restorer.current = restoreCommand;
   const recoveryKey = recoveryScope ? `wolfari:plan-command:${recoveryScope}` : null;
@@ -51,6 +60,7 @@ export function usePlanCommands({
   const generation = useRef(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     generation.current += 1;
     blockedRef.current = false;
     busy.current = false;
@@ -61,6 +71,7 @@ export function usePlanCommands({
     setCanRetryUnknown(false);
     setBlocked(false);
     setRecoveryAvailable(true);
+    setPartialFailure(false);
     invalidRecovery.current = false;
     if (recoveryKey) {
       try {
@@ -95,6 +106,8 @@ export function usePlanCommands({
           setBlocked(true);
           setStatus('unknown');
           setError(unavailable);
+          // A reload cannot know which of a multi-request arrangement's writes committed.
+          setPartialFailure(command.arrangement === true);
         }
       } catch {
         invalidRecovery.current = true;
@@ -109,7 +122,7 @@ export function usePlanCommands({
       generation.current += 1;
       controller.current?.abort();
     };
-  }, [tripId, recoveryKey]);
+  }, [tripId, recoveryKey, enabled]);
 
   function clearRecovery() {
     if (!recoveryKey) return;
@@ -136,8 +149,9 @@ export function usePlanCommands({
     setStatus('pending');
     setError(null);
     setCanRetryUnknown(false);
+    setPartialFailure(false);
     try {
-      let result: PlanCommandResult<unknown>;
+      let result: PlanCommandOutcome;
       try {
         result = await intent.command({ ...intent, signal: controller.current.signal });
       } catch {
@@ -157,6 +171,10 @@ export function usePlanCommands({
         return true;
       }
       setError(result.error);
+      // A recovered attempt may lose permission before replaying its first receipt; that does
+      // not prove that the original multi-request attempt left the server unchanged.
+      const partiallySaved = result.partialFailure === true || partialFailure;
+      setPartialFailure(partiallySaved);
       if (result.error.code === 'SERVICE_UNAVAILABLE') {
         blockedRef.current = true;
         setBlocked(true);
@@ -168,6 +186,7 @@ export function usePlanCommands({
           result.error.code,
         );
         const needsRefresh =
+          partiallySaved ||
           conflict ||
           ['PERMISSION_DENIED', 'RESOURCE_NOT_FOUND', 'UNAUTHENTICATED'].includes(
             result.error.code,
@@ -175,6 +194,11 @@ export function usePlanCommands({
         blockedRef.current = needsRefresh;
         setBlocked(needsRefresh);
         setStatus(conflict ? 'conflict' : 'error');
+      }
+      if (partiallySaved) {
+        // Show authoritative partial state, but keep writes blocked until explicit review/retry.
+        // This read is never a rebase or an automatic replay of any step.
+        await refresh().catch(() => false);
       }
       return false;
     } finally {
@@ -186,7 +210,9 @@ export function usePlanCommands({
     }
   }
 
-  async function execute(command: PlanCommand, recovery?: Record<string, unknown>) {
+  // A typed intent (including arrange) need only be JSON-serializable; requiring an index
+  // signature here needlessly rejects safe domain objects with explicitly declared fields.
+  async function execute(command: PlanCommand, recovery?: object) {
     if (blockedRef.current || busy.current || flights.has(tripId)) return false;
     const intent = {
       command,
@@ -228,6 +254,7 @@ export function usePlanCommands({
         setBlocked(false);
         setStatus('idle');
         setError(null);
+        setPartialFailure(false);
       }
       return ready;
     } finally {
@@ -251,5 +278,18 @@ export function usePlanCommands({
     status,
     canRetryUnknown,
     recoveryAvailable,
+    partialFailure,
   };
+}
+
+export const PlanCommandsContext = createContext<{
+  scope: string;
+  commands: ReturnType<typeof useOwnedPlanCommands>;
+} | null>(null);
+/** Production surfaces share one owner above the route outlet; isolated tests retain a local owner. */
+export function usePlanCommands(options: Parameters<typeof useOwnedPlanCommands>[0]) {
+  const shared = useContext(PlanCommandsContext);
+  const matches = !!shared && shared.scope === options.recoveryScope;
+  const local = useOwnedPlanCommands({ ...options, enabled: !matches });
+  return matches && shared ? shared.commands : local;
 }

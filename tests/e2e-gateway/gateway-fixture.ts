@@ -1,5 +1,11 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 
+/** 1×1 transparent PNG served for every map tile in E2E. */
+const TRANSPARENT_TILE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+
 export const avatarPng = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
   'base64',
@@ -29,6 +35,7 @@ export interface GatewayTrip {
   plan_version: number;
   membership_revision: number;
   export_revision: number;
+  cover_image_available: boolean;
   current_membership: {
     id: string;
     trip_id: string;
@@ -37,7 +44,7 @@ export interface GatewayTrip {
     joined_at: string;
     left_at: null;
   };
-  permissions: { can_read: boolean; can_update: boolean };
+  permissions: { can_read: boolean; can_update: boolean; can_invite?: boolean };
 }
 
 function trip(id: string, name: string, role: 'OWNER' | 'MEMBER'): GatewayTrip {
@@ -55,6 +62,7 @@ function trip(id: string, name: string, role: 'OWNER' | 'MEMBER'): GatewayTrip {
     plan_version: 1,
     membership_revision: 1,
     export_revision: 1,
+    cover_image_available: false,
     current_membership: {
       id: `a${id.slice(1)}`,
       trip_id: id,
@@ -168,6 +176,14 @@ export const test = base.extend<{ gateway: GatewayModel }>({
           meta: { correlation_id: 'gateway-e2e' },
         },
       });
+    // Map tiles never leave the test machine, even when the build carries a real browser key
+    // (the demo machine does). Tests may route tiles themselves to simulate failures.
+    await page.route('https://maps.geoapify.com/**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: TRANSPARENT_TILE }),
+    );
+    await page.route('https://api.geoapify.com/v1/geocode/autocomplete?**', (route) =>
+      route.fulfill({ json: { results: [] } }),
+    );
     // All API traffic is fulfilled or rejected; nothing falls through to the real Gateway.
     await page.route('**/api/**', async (route) => {
       const request = route.request(),
@@ -295,6 +311,27 @@ export const test = base.extend<{ gateway: GatewayModel }>({
           return json(route, { message_code: 'REQUEST_ACCEPTED' });
         }
       }
+      // What the configured fare source supports; these scenarios use MOCK_FLIGHT, which accepts all.
+      if (path === '/api/v1/price-watch-capabilities' && method === 'GET') {
+        if (!model.authenticated) return error(route, 401);
+        return json(route, {
+          provider: 'MOCK_FLIGHT',
+          available: true,
+          journey_types: ['ONE_WAY', 'ROUND_TRIP'],
+          cabin_classes: ['ECONOMY', 'PREMIUM_ECONOMY', 'BUSINESS', 'FIRST'],
+          max_adults: 9,
+          max_children: 9,
+          max_infants: 9,
+          max_passengers: 9,
+          currencies: ['VND'],
+        });
+      }
+      // Pending EMAIL invitations for the signed-in user (invitations v2); none in these scenarios.
+      if (path === '/api/v1/me/invitations' && method === 'GET') {
+        if (!model.authenticated) return error(route, 401);
+        expect(request.headers().authorization).toBe('Bearer e2e-memory-token');
+        return json(route, { items: [] });
+      }
       const tokenAction = /^\/api\/v1\/invitations\/(preview|accept|decline)$/.exec(path);
       if (tokenAction && method === 'POST') {
         if (!model.authenticated) return error(route, 401);
@@ -337,9 +374,35 @@ export const test = base.extend<{ gateway: GatewayModel }>({
           },
         });
       }
+      if (path === '/api/v1/travel/weather' && method === 'GET') {
+        if (!model.authenticated) return error(route, 401);
+        return error(route, 503, 'SERVICE_UNAVAILABLE');
+      }
+      if (path === '/api/v1/finance/banks' && method === 'GET') {
+        if (!model.authenticated) return error(route, 401);
+        return json(route, {
+          items: [
+            {
+              code: 'VCB',
+              bin: '970436',
+              name: 'Ngân hàng TMCP Ngoại Thương Việt Nam',
+              short_name: 'Vietcombank',
+            },
+            { code: 'MB', bin: '970422', name: 'Ngân hàng TMCP Quân đội', short_name: 'MBBank' },
+          ],
+        });
+      }
       if (path === '/api/v1/trips' || path.startsWith('/api/v1/trips/')) {
         if (!model.authenticated) return error(route, 401);
         expect(request.headers().authorization).toBe('Bearer e2e-memory-token');
+        const remindersMatch = /^\/api\/v1\/trips\/([^/]+)\/reminders$/.exec(path);
+        if (remindersMatch && method === 'GET') {
+          const current = model.trips.find(
+            (item) => item.id === decodeURIComponent(remindersMatch[1]!),
+          );
+          if (!current) return error(route, 404, 'RESOURCE_NOT_FOUND');
+          return json(route, []);
+        }
         if (path === '/api/v1/trips' && method === 'GET') {
           expect(url.searchParams.get('limit')).toBe('20');
           const cursor = url.searchParams.get('cursor');
@@ -386,7 +449,7 @@ export const test = base.extend<{ gateway: GatewayModel }>({
           const tripId = decodeURIComponent(invitationsMatch[1]!);
           const current = model.trips.find((item) => item.id === tripId);
           if (!current) return error(route, 404, 'RESOURCE_NOT_FOUND');
-          if (current.current_membership.role !== 'OWNER')
+          if (current.current_membership.role !== 'OWNER' && !current.permissions.can_invite)
             return error(route, 403, 'PERMISSION_DENIED');
           if (method === 'GET' && !invitationsMatch[2]) {
             expect(url.searchParams.get('limit')).toBe('20');
@@ -544,6 +607,8 @@ export const test = base.extend<{ gateway: GatewayModel }>({
         }
         if (/^\/api\/v1\/trips\/[^/]+\/fund$/.test(path) && method === 'GET')
           return error(route, 404, 'RESOURCE_NOT_FOUND');
+        if (/^\/api\/v1\/trips\/[^/]+\/price-watches$/.test(path) && method === 'GET')
+          return route.fulfill({ json: { data: [], meta: { next_cursor: null } } });
         const planMatch = /^\/api\/v1\/trips\/([^/]+)\/plan$/.exec(path);
         if (planMatch && method === 'GET') {
           const tripId = decodeURIComponent(planMatch[1]!);
@@ -610,6 +675,16 @@ export const test = base.extend<{ gateway: GatewayModel }>({
           }
         }
       }
+      // POI-OVERTURE: with a browser key the Map explores its frame by bbox. Unless a test
+      // mocks it, answer like the current Gateway, which rejects unknown query parameters.
+      if (method === 'GET' && path.endsWith('/places/search') && url.searchParams.has('bbox'))
+        return route.fulfill({
+          status: 400,
+          json: {
+            error: { code: 'VALIDATION_FAILED', message: 'Invalid query', retryable: false },
+            meta: { correlation_id: 'gateway-e2e' },
+          },
+        });
       unexpected.push(method + ' ' + path);
       return route.fulfill({ status: 501, body: 'Unmocked API request' });
     });
@@ -625,5 +700,5 @@ export async function login(page: Page) {
   await page.getByLabel('Email', { exact: true }).fill('trang@example.com');
   await page.getByLabel('Mật khẩu', { exact: true }).fill(' password with spaces ');
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
-  await expect(page.getByLabel('Tên hiển thị')).toBeVisible();
+  await expect(page.getByLabel('Tên hiển thị', { exact: true })).toBeVisible();
 }

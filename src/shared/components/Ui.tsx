@@ -1,5 +1,5 @@
 import { AlertDialog, DropdownMenu, Tooltip, Tabs, Accordion } from 'radix-ui';
-import { useRef, type ComponentProps, type ReactNode } from 'react';
+import { useRef, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import styles from './Ui.module.css';
@@ -41,16 +41,43 @@ export function Tip({ label, children }: { label: string; children: ReactNode })
 export function ActionMenu({
   label = 'Thao tác',
   items,
+  triggerRef,
+  icon,
+  triggerText,
+  disabled = false,
 }: {
   label?: string;
   items: { label: string; action: () => void; disabled?: boolean; danger?: boolean }[];
+  triggerRef?: RefObject<HTMLButtonElement | null>;
+  icon?: ReactNode;
+  /** Visible text trigger instead of the icon; `label` should start with this text. */
+  triggerText?: string;
+  disabled?: boolean;
 }) {
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button variant="ghost" size="icon" aria-label={label}>
-          <Icon name="more" />
-        </Button>
+      <DropdownMenu.Trigger asChild disabled={disabled}>
+        {triggerText ? (
+          <Button
+            ref={triggerRef}
+            variant="outline"
+            size="compact"
+            aria-label={label}
+            disabled={disabled}
+          >
+            {triggerText}
+          </Button>
+        ) : (
+          <Button
+            ref={triggerRef}
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            disabled={disabled}
+          >
+            {icon ?? <Icon name="more" />}
+          </Button>
+        )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content className={styles.menu} sideOffset={6} align="end">
@@ -75,6 +102,8 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = 'Xác nhận',
+  cancelLabel = 'Hủy',
+  returnFocusRef,
   busy = false,
   disabled = false,
   onCancel,
@@ -84,6 +113,8 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel?: string;
+  cancelLabel?: string;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   busy?: boolean;
   disabled?: boolean;
   onCancel: () => void;
@@ -111,7 +142,8 @@ export function ConfirmDialog({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (returnFocus.current?.isConnected) returnFocus.current.focus();
+            const target = returnFocusRef?.current ?? returnFocus.current;
+            if (target?.isConnected) target.focus();
           }}
         >
           <AlertDialog.Title>{title}</AlertDialog.Title>
@@ -119,7 +151,7 @@ export function ConfirmDialog({
           <div className={styles.actions}>
             <AlertDialog.Cancel asChild>
               <Button variant="outline" disabled={busy}>
-                Hủy
+                {cancelLabel}
               </Button>
             </AlertDialog.Cancel>
             <Button variant="destructive" loading={busy} disabled={disabled} onClick={onConfirm}>

@@ -14,6 +14,13 @@
   font-weight: var(--weight-semibold);
   line-height: var(--line-title);
 }
+@media (max-width: 768px) {
+  /* mobile freeze: values before the font-size/radius normalisation (plan 2.1) */
+  .state h1,
+  .state h2 {
+    font-size: var(--font-size-title);
+  }
+}
 .state p {
   line-height: 24px;
 }
@@ -32,4 +39,35 @@
   width: 180px;
   max-width: 100%;
   margin: 0 auto 24px;
+}
+
+/* Web v2 empty/loading/error states: V2 typography only, so the state reads correctly inside
+   both page backgrounds and existing cards/drawers. */
+.state {
+  color: var(--v2-sub);
+  font-family: var(--v2-font);
+  font-weight: 600;
+}
+.state h1,
+.state h2 {
+  margin: 0 0 6px;
+  color: var(--v2-ink);
+  font-family: var(--v2-font);
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 30px;
+}
+.state p {
+  margin: 0;
+  line-height: 22px;
+}
+.state > button {
+  margin-top: 16px;
+}
+.loader {
+  display: block;
+  margin: 0 auto 16px;
+}
+.scene {
+  margin: 0 auto 20px;
 }

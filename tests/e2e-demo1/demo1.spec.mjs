@@ -1,3 +1,4 @@
+import { openFinanceRowActions } from '../helpers/finance-row-actions.ts';
 import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -45,19 +46,40 @@ async function register(page, label, email = `d1-${randomUUID()}@wolfari.test`) 
   }
   await page.goto(link);
   await page.getByRole('button', { name: 'Xác minh email', exact: true }).click();
-  await expect(page).toHaveURL(/\/login$/);
-  await login(page, account);
+  // The resend case already has a session. Verification preserves it and
+  // returns to Profile; signed-out recipients still return to Login.
+  if (label === 'Outsider X') {
+    await expect(page).toHaveURL(/\/profile$/);
+  } else {
+    await expect(page).toHaveURL(/\/login$/);
+    await login(page, account);
+  }
   return account;
 }
 async function fund(page, tripId) {
   await page.goto(`/trips/${tripId}/fund`);
-  await expect(page.getByRole('heading', { name: 'Quỹ nhóm', exact: true })).toBeVisible();
+  await expect(page.locator('[data-region="trip-hero"]')).toHaveCount(1);
+  await expect(page.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0);
+}
+async function manualCreate(page) {
+  const manual = page.getByRole('button', { name: 'Tạo hoạt động thủ công', exact: true });
+  if (!(await manual.isVisible()))
+    await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
+  await manual.click();
+}
+async function editActivity(page, title) {
+  const trigger = page
+    .getByRole('listitem', { name: title, exact: true })
+    .getByRole('button', { name: `Thao tác ${title}`, exact: true });
+  await trigger.click();
+  await page.getByRole('menuitem', { name: 'Chỉnh sửa hoạt động', exact: true }).click();
+  return trigger;
 }
 async function confirmForm(page, label) {
   const dialog = page.getByRole('form', { name: label, exact: true });
   await dialog.getByRole('button', { name: 'Xác nhận · ' + label, exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Kết quả thao tác', exact: true })).toHaveCount(0);
 }
 async function financeNotification(page, tripId, title) {
   await page
@@ -88,7 +110,8 @@ async function financeNotification(page, tripId, title) {
 async function linkInvite(owner, tripId) {
   await owner.goto(`/trips/${tripId}/members`);
   await owner.getByRole('button', { name: 'Lời mời', exact: true }).click();
-  await owner.getByLabel('Loại lời mời').selectOption('LINK');
+  await owner.getByRole('combobox', { name: 'Loại lời mời' }).click();
+  await owner.getByRole('option', { name: 'Bằng liên kết', exact: true }).click();
   await owner.getByRole('button', { name: 'Tạo liên kết', exact: true }).click();
   const region = owner.getByRole('region', { name: 'Liên kết một lần' });
   await expect(region).toBeVisible();
@@ -98,7 +121,16 @@ async function linkInvite(owner, tripId) {
 }
 async function accept(page, link, tripId) {
   await page.goto(link);
+  const response = page.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === '/api/v1/invitations/accept' && r.request().method() === 'POST',
+  );
   await page.getByRole('button', { name: 'Chấp nhận', exact: true }).click();
+  const accepted = await response;
+  const result = await accepted.json();
+  // Keep only the non-secret error code in diagnostics, never the invitation token.
+  expect(accepted.status(), result.error?.code ?? 'invitation acceptance').toBe(200);
+  expect(result.data.membership.trip_id).toBe(tripId);
   await expect(page).toHaveURL(`/trips/${tripId}`);
 }
 async function setEditors(owner, tripId, names) {
@@ -111,8 +143,12 @@ async function setEditors(owner, tripId, names) {
     })
     .check();
   for (const name of names) await owner.getByRole('checkbox', { name, exact: true }).check();
+  const saved = owner.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' && response.url().endsWith('/plan-policy'),
+  );
   await owner.getByRole('button', { name: 'Lưu quyền', exact: true }).click();
-  await expect(owner.getByText('Đã lưu quyền sửa lịch trình.')).toBeVisible();
+  expect((await saved).ok()).toBe(true);
 }
 async function control(action, target) {
   const r = await fetch(manifest.controlUrl + '/' + action + '/' + target, {
@@ -210,8 +246,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
     });
     const { owner, holder, editor, member, outsider } = pages;
     await test.step('profile/avatar, MinIO loss/recovery, revoke another session, change/reset password through UI', async () => {
-      await outsider.getByLabel('Tên hiển thị').fill('Outsider X updated');
-      await outsider.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click();
+      await outsider.getByRole('button', { name: 'Chỉnh sửa tên hiển thị' }).click();
+      await outsider.getByLabel('Tên hiển thị', { exact: true }).fill('Outsider X updated');
+      await outsider.getByRole('button', { name: 'Lưu tên hiển thị', exact: true }).click();
       await expect(outsider.getByText('Đã lưu thông tin cá nhân.')).toBeVisible();
       await outsider.getByLabel('Chọn ảnh đại diện').setInputFiles({
         name: 'demo-avatar.png',
@@ -220,7 +257,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       });
       await expect(outsider.getByText('Đã cập nhật ảnh đại diện.')).toBeVisible();
       await outsider.reload();
-      await expect(outsider.getByLabel('Tên hiển thị')).toHaveValue('Outsider X updated');
+      await expect(outsider.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Outsider X updated');
       await expect(outsider.locator('img[alt="Outsider X updated"]')).toHaveAttribute(
         'src',
         /^blob:/,
@@ -229,7 +266,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       try {
         await outsider.reload();
         await expect(outsider.getByText(/Chưa tải được ảnh đại diện/)).toBeVisible();
-        await expect(outsider.getByLabel('Tên hiển thị')).toHaveValue('Outsider X updated');
+        await expect(outsider.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Outsider X updated');
       } finally {
         await control('start', 'minio');
       }
@@ -246,7 +283,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       );
       await login(other, accounts.outsider);
       const otherSessionId = (await (await loginResponse).json()).data.session_id;
-      await outsider.getByText('Phiên đăng nhập', { exact: true }).click();
+      await outsider.getByRole('navigation', { name: 'Điều hướng tài khoản' }).getByRole('button', { name: 'Bảo mật và đăng nhập', exact: true }).click();
       await outsider
         .locator(`[data-session-id="${otherSessionId}"]`)
         .getByRole('button', { name: 'Thu hồi phiên' })
@@ -333,7 +370,15 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       );
       for (const page of [holder, member]) {
         await page.goto(`/trips/${tripId}/plan`);
-        await expect(page.getByRole('heading', { name: 'Lịch trình chung' })).toBeVisible();
+        await expect(page.locator('[data-region="trip-hero"]')).toHaveCount(1);
+        await expect(page.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0);
+        await page.screenshot({
+          path: test
+            .info()
+            .outputPath(`plan-readonly-${page === holder ? 'holder' : 'member'}.png`),
+          fullPage: true,
+          mask: [page.locator('input, textarea')],
+        });
         await expect(page.getByRole('button', { name: 'Thêm hoạt động', exact: true })).toHaveCount(
           0,
         );
@@ -344,11 +389,11 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       contexts.push(context);
       const other = await context.newPage();
       await login(other, accounts.owner, `/trips/${tripId}/settings`);
-      await other.getByRole('button', { name: 'Chỉnh sửa thông tin' }).click();
+      await other.getByRole('button', { name: 'Cài đặt chuyến đi' }).click();
       const draft = other.getByRole('textbox', { name: 'Mô tả công khai' });
       await draft.fill('Reviewed settings draft');
       await owner.goto(`/trips/${tripId}/settings`);
-      await owner.getByRole('button', { name: 'Chỉnh sửa thông tin' }).click();
+      await owner.getByRole('button', { name: 'Cài đặt chuyến đi' }).click();
       await owner
         .getByRole('textbox', { name: 'Mô tả công khai' })
         .fill('Owner first settings write');
@@ -365,24 +410,25 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
     });
     await test.step('day-only, timed overnight, delete, reorder, completion, reload and editor revocation', async () => {
       await editor.goto(`/trips/${tripId}/plan`);
-      await editor.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
+      await manualCreate(editor);
       const drawer = editor.getByRole('dialog', { name: /^(Thêm hoạt động|Chỉnh sửa hoạt động)$/ });
       await drawer.getByLabel('Tên hoạt động', { exact: true }).fill('Tham quan ngày-only');
       await drawer.getByLabel('Ngày bắt đầu hoặc ngày chưa có giờ').fill('2026-11-03');
       await drawer.getByRole('button', { name: 'Lưu' }).click();
       await expect(drawer).not.toBeVisible();
       await editor.reload();
+      await editor.getByRole('button', { name: 'Ngày 2 · 03/11', exact: true }).click();
       const item = editor.getByRole('listitem', { name: 'Tham quan ngày-only', exact: true });
       await expect(item).toContainText('2026-11-03 · Chưa xếp giờ');
       await member.reload();
       await expect(member.getByRole('listitem', { name: 'Tham quan ngày-only' })).toBeVisible();
-      await item.getByRole('button', { name: 'Sửa' }).click();
+      await editActivity(editor, 'Tham quan ngày-only');
       await drawer.getByLabel('Giờ bắt đầu').fill('23:00');
       await drawer.getByLabel('Ngày kết thúc (nếu có giờ)').fill('2026-11-04');
       await drawer.getByLabel('Giờ kết thúc').fill('01:00');
       await drawer.getByRole('button', { name: 'Lưu' }).click();
       await expect(drawer).not.toBeVisible();
-      await editor.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
+      await manualCreate(editor);
       await drawer.getByLabel('Tên hoạt động', { exact: true }).fill('Hoạt động chưa chọn ngày');
       await drawer.getByRole('button', { name: 'Lưu' }).click();
       await expect(drawer).not.toBeVisible();
@@ -401,7 +447,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(item).toContainText('Đã hoàn tất');
       await item.getByRole('button', { name: 'Mở lại', exact: true }).click();
       await expect(item).toContainText('Chưa hoàn tất');
-      await editor.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
+      await manualCreate(editor);
       await drawer.getByLabel('Tên hoạt động', { exact: true }).fill('TEST temporary delete');
       await drawer.getByRole('button', { name: 'Lưu' }).click();
       await expect(drawer).not.toBeVisible();
@@ -417,7 +463,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(
         editor.getByRole('listitem', { name: 'TEST temporary delete', exact: true }),
       ).toHaveCount(0);
-      await expect(item.getByRole('button', { name: 'Sửa' })).toBeEnabled();
+      await item.getByRole('button', { name: 'Thao tác Tham quan ngày-only' }).click();
+      await expect(editor.getByRole('menuitem', { name: 'Chỉnh sửa hoạt động' })).toHaveCount(1);
+      await editor.keyboard.press('Escape');
       await editor.reload();
       await expect(
         editor.getByRole('listitem', { name: 'TEST temporary delete', exact: true }),
@@ -426,7 +474,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(
         member.getByRole('listitem', { name: 'TEST temporary delete', exact: true }),
       ).toHaveCount(0);
-      await item.getByRole('button', { name: 'Sửa' }).click();
+      await editActivity(editor, 'Tham quan ngày-only');
       await drawer
         .getByLabel('Tên hoạt động', { exact: true })
         .fill('Không được lưu sau thu hồi quyền');
@@ -438,24 +486,22 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(
         editor
           .getByRole('listitem', { name: 'Tham quan ngày-only' })
-          .getByRole('button', { name: 'Sửa' }),
+          .getByRole('button', { name: 'Thao tác Tham quan ngày-only' }),
       ).toHaveCount(0);
       await setEditors(owner, tripId, ['Editor C']);
     });
     await test.step('two-actor Plan conflict preserves draft; keyboard drawer focus and explicit reconciliation', async () => {
       await editor.reload();
-      const item = editor.getByRole('listitem', { name: 'Tham quan ngày-only' });
-      const edit = item.getByRole('button', { name: 'Sửa' });
-      await edit.focus();
-      await edit.press('Enter');
+      const edit = await editActivity(editor, 'Tham quan ngày-only');
       const drawer = editor.getByRole('dialog', { name: 'Chỉnh sửa hoạt động', exact: true });
       await expect(drawer.getByLabel('Tên hoạt động', { exact: true })).toBeFocused();
       await drawer.getByLabel('Mô tả', { exact: true }).fill('Draft Editor conflict');
       await owner.goto(`/trips/${tripId}/plan`);
       await owner
         .getByRole('listitem', { name: 'Tham quan ngày-only' })
-        .getByRole('button', { name: 'Sửa' })
+        .getByRole('button', { name: 'Thao tác Tham quan ngày-only' })
         .click();
+      await owner.getByRole('menuitem', { name: 'Chỉnh sửa hoạt động' }).click();
       await owner
         .getByRole('dialog')
         .getByLabel('Mô tả', { exact: true })
@@ -487,10 +533,11 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await setup.getByLabel('Tên người nhận TEST').fill('HOLDER TEST');
       await confirmForm(owner, 'Bật quỹ TEST');
       await fund(holder, tripId);
+      await openFinanceRowActions(holder.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await holder.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(holder, 'Xác nhận đích nhận');
       await owner.reload();
-      await owner.getByRole('button', { name: 'Tạo đợt thu', exact: true }).click();
+      await owner.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }).click();
       const req = owner.getByRole('form', { name: 'Tạo đợt thu', exact: true });
       await req.getByLabel('Tên đợt thu').fill('Đợt thu demo1');
       await req.getByLabel('Ghi chú đợt thu').fill('TEST không chuyển tiền thật');
@@ -565,11 +612,21 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(owner.getByText('Đang theo dõi', { exact: true })).toBeVisible();
       await expect
         .poll(async () => {
+          const loaded = owner.waitForResponse((r) =>
+            /\/api\/v1\/price-watches\/[^/]+\/observations$/.test(new URL(r.url()).pathname),
+          );
           await owner.getByRole('button', { name: 'Lịch sử giá', exact: true }).click();
           const history = owner.getByRole('dialog', { name: 'Chi tiết theo dõi giá', exact: true });
           await expect(
             history.getByRole('heading', { name: 'Lịch sử giá quan sát' }),
           ).toBeVisible();
+          // Opening the dialog renders its heading before the async query settles.
+          // Closing immediately at count=0 aborts that read, especially in dev.
+          expect((await loaded).status()).toBe(200);
+          await expect(history.locator('[aria-busy="true"]')).toHaveCount(0);
+          await expect(
+            history.getByText('Chưa tải được lịch sử quan sát.', { exact: false }),
+          ).toHaveCount(0);
           const count = await history.getByRole('listitem').count();
           if (!count) await owner.keyboard.press('Escape');
           return count;
@@ -587,7 +644,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       let stopStatus = 409;
       for (let attempt = 0; attempt < 3 && stopStatus === 409; attempt++) {
         await owner.reload();
-        await owner.getByRole('button', { name: 'Dừng', exact: true }).click();
+        // Stop lives in the watch card's overflow menu, still behind the confirm dialog.
+        await owner.getByRole('button', { name: /^Thêm thao tác cho / }).first().click();
+        await owner.getByRole('menuitem', { name: 'Dừng theo dõi', exact: true }).click();
         const stopped = owner.waitForResponse((r) =>
           /\/price-watches\/[^/]+\/stop$/.test(new URL(r.url()).pathname),
         );
@@ -601,11 +660,18 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
     });
     await test.step('report reject reload report confirm; lost response after commit replays once', async () => {
       await fund(editor, tripId);
-      await editor.getByRole('button', { name: 'Xem hướng dẫn TEST' }).click();
-      await expect(editor.getByRole('dialog', { name: 'Hướng dẫn chuyển TEST' })).toContainText(
+      const instructionResponse = editor.waitForResponse((response) =>
+        /\/api\/v1\/contributions\/[^/]+\/vietqr$/.test(new URL(response.url()).pathname),
+      );
+      await editor.getByRole('button', { name: 'Xem hướng dẫn chuyển khoản' }).click();
+      expect((await instructionResponse).status()).toBe(200);
+      await expect(editor.getByRole('dialog', { name: 'Hướng dẫn chuyển khoản' })).toContainText(
         'HOLDER TEST',
       );
-      await editor.getByRole('button', { name: 'Đóng hướng dẫn chuyển test' }).click();
+      await expect(editor.getByRole('dialog', { name: 'Hướng dẫn chuyển khoản' })).toContainText(
+        'LIVE — thông tin chuyển khoản ngân hàng thật',
+      );
+      await editor.getByRole('button', { name: 'Đóng hướng dẫn chuyển khoản' }).click();
       await editor.getByRole('button', { name: 'Báo đã chuyển TEST', exact: true }).click();
       await confirmForm(editor, 'Báo đã chuyển TEST');
       await holder.reload();
@@ -643,7 +709,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(holder.getByText(/Chưa xác nhận được kết quả/)).toBeVisible();
       await holder.reload();
       await holder.getByRole('button', { name: 'Kiểm tra lại kết quả', exact: true }).click();
-      await expect(holder.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(holder.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       await holder.unroute('**/api/v1/contributions/*/confirm-received');
       await fund(member, tripId);
       await member.getByRole('button', { name: 'Báo đã chuyển TEST', exact: true }).click();
@@ -659,7 +725,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(
         member.getByRole('form', { name: 'Báo đã chuyển TEST', exact: true }),
       ).toHaveCount(0);
-      await expect(member.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(member.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       member.off('request', reportListener);
       expect(reportWrites, 'double click sends only one report command').toBe(1);
       await holder.reload();
@@ -718,9 +784,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
     await test.step('same-cookie tabs; sign out prevents stale restoration', async () => {
       const tab = await owner.context().newPage();
       await tab.goto('/profile');
-      await expect(tab.getByLabel('Tên hiển thị')).toHaveValue('Owner A');
+      await expect(tab.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Owner A');
       await Promise.all([owner.reload(), tab.reload()]);
-      await expect(tab.getByLabel('Tên hiển thị')).toHaveValue('Owner A');
+      await expect(tab.getByLabel('Tên hiển thị', { exact: true })).toHaveValue('Owner A');
       await tab.getByRole('button', { name: 'Đăng xuất', exact: true }).click();
       await expect(tab).toHaveURL(/\/login$/);
       await owner.goto('/profile');
@@ -740,15 +806,21 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await member.getByRole('button', { name: 'Rời chuyến đi', exact: true }).click();
       await member.getByLabel('Lý do rời/xóa').fill('TEST leave after confirmation');
       await member.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
-      await expect(member.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(member.getByRole('link', { name: 'Về danh sách chuyến đi' })).toBeVisible();
       await owner.reload();
-      await owner.getByRole('button', { name: 'Xóa thành viên · Editor C', exact: true }).click();
+      const editorActions = owner.getByRole('button', {
+        name: 'Thao tác thành viên · Editor C',
+        exact: true,
+      });
+      await editorActions.click();
+      await owner.getByRole('menuitem', { name: 'Xóa thành viên', exact: true }).click();
       await owner.getByLabel('Lý do rời/xóa').fill('TEST rejoin');
       await owner.getByRole('button', { name: 'Xác nhận rời/xóa' }).click();
-      await expect(owner.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(editorActions).toHaveCount(0);
       await accept(editor, await linkInvite(owner, tripId), tripId);
       await editor.goto(`/trips/${tripId}/plan`);
-      await expect(editor.getByRole('heading', { name: 'Lịch trình chung' })).toBeVisible();
+      await expect(editor.locator('[data-region="trip-hero"]')).toHaveCount(1);
+      await expect(editor.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0);
       await expect(editor.getByRole('button', { name: 'Thêm hoạt động' })).toHaveCount(0);
     });
     await test.step('restart without reset preserves IDs/Plan/ledger; Finance loss does not empty Fund', async () => {
@@ -775,7 +847,8 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
         await expect(owner.getByRole('heading', { name: 'Chuyến đi chưa bật quỹ' })).toHaveCount(0);
         await expect(owner.getByRole('region', { name: 'Trạng thái quỹ' })).toHaveCount(0);
         await editor.reload();
-        await expect(editor.getByRole('heading', { name: 'Lịch trình chung' })).toBeVisible();
+        await expect(editor.locator('[data-region="trip-hero"]')).toHaveCount(1);
+        await expect(editor.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0);
       } finally {
         await control('start', 'finance-service');
       }
@@ -854,7 +927,7 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
             path === 'packing'
               ? 'Chưa có hành lý đã lưu'
               : path === 'map'
-                ? 'Chuyến đi chưa có địa điểm đã lưu.'
+                ? 'Không có địa điểm phù hợp'
                 : 'Chưa có hướng dẫn trang phục',
             { exact: true },
           ),
@@ -863,20 +936,21 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       }
       await owner.setViewportSize({ width: 1440, height: 1000 });
       await owner.locator(`a[href="/trips/${tripId}/plan"]:visible`).first().click();
-      await expect(owner.getByRole('heading', { name: 'Lịch trình chung' })).toBeVisible();
+      await expect(owner.locator('[data-region="trip-hero"]')).toHaveCount(1);
+      await expect(owner.getByRole('navigation', { name: 'Đường dẫn' })).toHaveCount(0);
       await owner.evaluate(() => {
         document.documentElement.style.zoom = '2';
       });
-      await owner.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-      const drawer = owner.getByRole('dialog', { name: 'Thêm hoạt động', exact: true });
-      await expect(drawer.getByLabel('Tên hoạt động', { exact: true })).toBeFocused();
-      await drawer.getByRole('button', { name: 'Lưu', exact: true }).scrollIntoViewIfNeeded();
-      await expect(drawer.getByRole('button', { name: 'Lưu', exact: true })).toBeInViewport();
-      await owner.keyboard.press('Escape');
-      await expect(drawer).not.toBeVisible();
+      const poolTrigger = owner.getByRole('button', { name: 'Thêm hoạt động', exact: true });
+      await poolTrigger.click();
       await expect(
-        owner.getByRole('button', { name: 'Thêm hoạt động', exact: true }),
-      ).toBeFocused();
+        owner.getByRole('heading', { name: 'Chưa xếp lịch', exact: true }),
+      ).toBeVisible();
+      await expect(owner.getByRole('dialog', { name: 'Thêm hoạt động', exact: true })).toHaveCount(
+        0,
+      );
+      await owner.keyboard.press('Escape');
+      await expect(poolTrigger).toBeFocused();
       await owner.evaluate(() => {
         document.documentElement.style.zoom = '';
       });
@@ -905,10 +979,12 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await setup.getByLabel('Tên người nhận TEST').fill('SELF HOLDER TEST');
       await confirmForm(outsider, 'Bật quỹ TEST');
       await expect(
-        outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }),
+        outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }),
       ).toBeDisabled();
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(outsider, 'Xác nhận đích nhận');
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Sửa đích nhận', exact: true }).click();
       await outsider
         .getByRole('form', { name: 'Sửa đích nhận TEST', exact: true })
@@ -916,8 +992,9 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
         .fill('SELF HOLDER TEST V2');
       await confirmForm(outsider, 'Sửa đích nhận TEST');
       await expect(
-        outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }),
+        outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }),
       ).toBeDisabled();
+      await openFinanceRowActions(outsider.getByRole('region', { name: 'Đích nhận', exact: true }), /^Thao tác tài khoản nhận /);
       await outsider.getByRole('button', { name: 'Xác nhận đích nhận', exact: true }).click();
       await confirmForm(outsider, 'Xác nhận đích nhận');
       await outsider.getByRole('button', { name: 'Sửa ngân sách', exact: true }).click();
@@ -941,12 +1018,17 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       await expect(outsider.getByText(/Chưa xác nhận được kết quả/)).toBeVisible();
       await outsider.reload();
       await outsider.getByRole('button', { name: 'Gửi lại đúng yêu cầu', exact: true }).click();
-      await expect(outsider.getByText('Đã hoàn tất thao tác.', { exact: true })).toBeVisible();
+      await expect(
+        outsider.getByRole('region', { name: 'Tổng quan quỹ' }).getByText('1.000.000 ₫', {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(outsider.getByRole('region', { name: 'Kết quả thao tác' })).toHaveCount(0);
       expect(budgetAttempts).toHaveLength(2);
       expect(budgetAttempts[1]).toEqual(budgetAttempts[0]);
       await outsider.unroute('**/api/v1/funds/*/budget');
       for (const action of ['Miễn khoản đóng', 'Hủy khoản đóng']) {
-        await outsider.getByRole('button', { name: 'Tạo đợt thu', exact: true }).click();
+        await outsider.getByRole('button', { name: 'Tạo đợt đóng góp', exact: true }).click();
         await outsider
           .getByRole('form', { name: 'Tạo đợt thu', exact: true })
           .getByLabel('Tên đợt thu')
@@ -1048,13 +1130,48 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
           }),
         });
       });
+      const createdInvitation = owner.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === `/api/v1/trips/${tripId}/invitations` &&
+          response.request().method() === 'POST',
+      );
       const link = await linkInvite(owner, tripId);
+      const createdResponse = await createdInvitation;
+      expect(createdResponse.status()).toBe(201);
+      const createdExpiry = (await createdResponse.json()).data.invitation.expires_at;
+      expect(Date.parse(createdExpiry)).toBe(expiresAt);
       await owner.unroute(routePattern);
       await outsider.goto(link);
       await expect(outsider.getByRole('button', { name: 'Chấp nhận', exact: true })).toBeVisible();
       await expect.poll(() => Date.now() >= expiresAt, { timeout: 15000 }).toBe(true);
-      await outsider.goto(link);
-      await expect(outsider.getByText('Đã hết hạn', { exact: true })).toBeVisible();
+      // Reopening an identical fragment preserves the current response flow.
+      // Explicitly revalidate through the real API: expired previews are 409,
+      // not successful EXPIRED projections (which the decoder must reject).
+      // PostgreSQL's container clock is authoritative, not the Windows runner
+      // clock. Poll real revalidation for at most 15s; never rewrite expiry/time.
+      await expect
+        .poll(
+          async () => {
+            const responsePromise = outsider.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname === '/api/v1/invitations/preview' &&
+                response.request().method() === 'POST',
+            );
+            await outsider
+              .getByRole('button', { name: 'Kiểm tra lại lời mời', exact: true })
+              .click();
+            const response = await responsePromise;
+            const body = await response.json();
+            if (response.status() === 200) expect(body.data.expires_at).toBe(createdExpiry);
+            else expect(body.error.code).toBe('STATE_CONFLICT');
+            return response.status();
+          },
+          { timeout: 15000, intervals: [250, 500, 1000] },
+        )
+        .toBe(409);
+      await expect(
+        outsider.getByText(/Lời mời không khả dụng hoặc trạng thái đã thay đổi/),
+      ).toBeVisible();
       await expect(outsider.getByRole('button', { name: 'Chấp nhận', exact: true })).toHaveCount(0);
       await outsider.goto('/admin');
       await expect(
@@ -1102,6 +1219,16 @@ test('REAL demo1: five accounts, shared Plan, manual 500000 ledger, recovery, de
       if (!page.isClosed()) {
         // Never persist full DOM text: an open form may contain bank/account details.
         diagnostics.push({ role, path: new URL(page.url()).pathname });
+        // Only capture Plan: auth/invitation/Finance screens may contain secrets.
+        if (/^\/trips\/[0-9a-f-]{36}\/plan$/.test(new URL(page.url()).pathname)) {
+          await page
+            .screenshot({
+              path: test.info().outputPath(`failure-plan-${role}.png`),
+              fullPage: true,
+              mask: [page.locator('input, textarea')],
+            })
+            .catch(() => diagnostics.push({ role, screenshotFailed: true }));
+        }
       }
     throw error;
   } finally {

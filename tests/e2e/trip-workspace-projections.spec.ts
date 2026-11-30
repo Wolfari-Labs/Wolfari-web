@@ -12,14 +12,16 @@ for (const viewport of [
 ]) {
   test(`Create Trip preserves a retryable draft and fits ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const writes: string[] = [];
+    await page.clock.setFixedTime(new Date('2026-10-20T00:00:00Z'));
     page.on('request', (request) => { if (request.method() === 'POST') writes.push(request.url()); });
     await page.setViewportSize(viewport);
     await page.goto('/trips/new');
     await expect(page.locator('[data-flow="create-trip"]')).toBeVisible();
     await page.getByLabel('Tên chuyến đi').fill('Miền Trung');
     await page.getByLabel('Điểm đến chính').fill('Đà Nẵng');
-    await page.getByLabel('Ngày đi').fill('2026-10-20');
-    await page.getByLabel('Ngày về').fill('2026-10-20');
+    await page.getByLabel('Ngày đi').fill('20/10/2026');
+    await page.getByLabel('Ngày về').fill('20/10/2026');
+    await expect(page.getByLabel('Ngày đi')).toHaveValue('20/10/2026');
     if (viewport.width <= 768) await page.getByRole('button', { name: /Tiếp tục/ }).click();
     await page.getByRole('button', { name: 'Tạo chuyến đi', exact: true }).click();
     await expect(page.getByText(/Dịch vụ tạo chuyến đi hiện chưa khả dụng/)).toBeVisible();
@@ -42,8 +44,8 @@ for (const width of [1440, 402]) {
     await expect(page.locator('[data-flow="packing-read"]')).toContainText('Kem chống nắng');
     await expect(page.getByRole('checkbox')).toHaveCount(0);
     await page.goto(`${trip}/map`);
-    await expect(page.locator('[data-flow="trip-map-read"]')).toContainText('Bản đồ nền chưa được cấu hình');
-    await page.getByRole('button', { name: /Ngũ Hành Sơn/ }).click();
+    await expect(page.locator('[data-flow="trip-map-read"]')).not.toContainText('Bản đồ nền chưa được cấu hình');
+    await page.locator('[data-place-main]').filter({ hasText: 'Ngũ Hành Sơn' }).click();
     if (width <= 768) {
       await expect(page.getByRole('complementary', { name: 'Chi tiết địa điểm' })).toContainText('Chưa có tọa độ hợp lệ');
     } else {
