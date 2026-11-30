@@ -19,7 +19,12 @@ test('HTTP mock: member table heading stays with the roster while scrolling', as
     display_name: `Thành viên thử ${index + 1}`,
   }));
   await page.route(`**/api/v1/trips/${tripId}/members?*`, async (route) =>
-    route.fulfill({ json: { data: { items: members, next_cursor: null } } }),
+    route.fulfill({
+      json: {
+        data: { items: members, next_cursor: null },
+        meta: { correlation_id: 'member-roster-scroll' },
+      },
+    }),
   );
   await page.setViewportSize({ width: 1440, height: 800 });
   await page.goto(`/trips/${tripId}/members`);

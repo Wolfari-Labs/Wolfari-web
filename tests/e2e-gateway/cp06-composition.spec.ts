@@ -103,9 +103,14 @@ for (const viewport of [
     await unassigned.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath('all-days.png'), fullPage: true });
     await page.getByRole('button', { name: 'Thêm hoạt động', exact: true }).click();
-    await expect(days.locator('[data-plan-day="2026-11-01"]')).toHaveAttribute(
+    // Opening the pool preserves the all-days view; each day remains a drop target.
+    await expect(days.getByRole('button', { name: 'Tất cả', exact: true })).toHaveAttribute(
       'aria-pressed',
       'true',
+    );
+    await expect(days.locator('[data-plan-day="2026-11-01"]')).toHaveAttribute(
+      'aria-pressed',
+      'false',
     );
     await expect(page.locator('[data-gateway-list="POOL"]')).toHaveCount(1);
     await expect(page.getByRole('listitem', { name: 'Ăn sáng', exact: true })).toHaveCount(1);

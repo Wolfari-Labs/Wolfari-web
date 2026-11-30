@@ -249,6 +249,29 @@
   background: #f5f8fe;
 }
 
+.main[data-closure-section] {
+  background: var(--v2-white);
+}
+
+.fundStatus {
+  padding: 5px 12px;
+  border-radius: var(--v2-radius-pill);
+  background: var(--v2-sky);
+  color: #1550be;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.fundStatus[data-status='CLOSING'] {
+  background: var(--v2-butter);
+  color: var(--v2-warning-text);
+}
+
+.fundStatus[data-status='CLOSED'] {
+  background: var(--v2-mint);
+  color: var(--v2-success-text);
+}
+
 .main[data-list-section] .titleLine h2 {
   margin-block: 0;
 }

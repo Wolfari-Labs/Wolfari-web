@@ -77,7 +77,8 @@ for (const size of [
     await workspace.getByRole('button', { name: 'Quay lại', exact: true }).click();
     await expect(create).toBeFocused();
     await create.click();
-    await workspace.getByLabel('Hạng mục').selectOption('food');
+    await workspace.getByRole('combobox', { name: 'Hạng mục', exact: true }).click();
+    await page.getByRole('option', { name: 'Ăn uống', exact: true }).click();
     await workspace.getByLabel('Số tiền (VND)').fill('120000');
     await workspace.getByRole('button', { name: 'Kiểm tra bản nháp' }).click();
     await expect(workspace.getByRole('button', { name: 'Bản nháp hợp lệ' })).toBeDisabled();
@@ -99,6 +100,8 @@ test('Fund preview hides management sections for a trip member', async ({ page }
     'Đợt đóng góp',
     'Khoản chi',
     'Ngoài quỹ',
+    'Hoàn tiền',
+    'Bàn giao Fund Holder',
     'Lịch sử thao tác',
   ]);
 });
@@ -129,7 +132,8 @@ test('Fund preview states stay truthful and do not claim a ledger mutation', asy
   await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
   await page.getByRole('button', { name: 'Khoản chi', exact: true }).click();
   await page.getByRole('button', { name: 'Tạo đề nghị chi', exact: true }).click();
-  await page.getByLabel('Hạng mục').selectOption('hotel');
+  await page.getByRole('combobox', { name: 'Hạng mục', exact: true }).click();
+  await page.getByRole('option', { name: 'Khách sạn', exact: true }).click();
   await page.getByLabel('Số tiền (VND)').fill('100000');
   await page.getByRole('button', { name: 'Kiểm tra bản nháp' }).click();
   await expect(page.getByRole('button', { name: 'Bản nháp hợp lệ' })).toBeDisabled();

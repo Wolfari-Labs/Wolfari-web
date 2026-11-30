@@ -104,7 +104,8 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
   const create = async () => {
     await page.getByRole('button', { name: 'Tạo phương án hoàn tiền', exact: true }).click();
     await expect(page.getByRole('searchbox', { name: 'Tìm khoản hoàn tiền' })).toHaveCount(0);
-    await page.getByLabel('Người nhận hoàn tiền').selectOption(gateway.profile.id);
+    await page.getByRole('combobox', { name: 'Người nhận hoàn tiền', exact: true }).click();
+    await page.getByRole('option', { name: gateway.profile.full_name, exact: true }).click();
     await page.getByLabel('Số tiền hoàn VND').fill('100000');
     await page.getByLabel('Lý do hoàn tiền', { exact: true }).fill('Dư quỹ');
     await page.getByRole('button', { name: 'Xác nhận · Tạo phương án hoàn tiền' }).click();
@@ -118,14 +119,17 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
   await run('Báo đã hoàn tiền');
   // Current Holder does not identify the historical payer after a handover. The UI
   // offers candidates; the backend still enforces independent verification.
+  await openRefundActions();
   await expect(page.getByRole('button', { name: 'Xác nhận nhận hoàn tiền' })).toBeVisible();
   await expect(page.getByText(/Hệ thống kiểm tra quyền theo người đã trả tiền/)).toBeVisible();
   await page.getByRole('button', { name: 'Chỉ định người kiểm chứng', exact: true }).click();
-  await page.getByLabel('Người kiểm chứng', { exact: true }).selectOption(verifierId);
+  await page.getByRole('combobox', { name: 'Người kiểm chứng', exact: true }).click();
+  await page.getByRole('option', { name: 'Member Gateway', exact: true }).click();
   await page
     .getByRole('button', { name: 'Xác nhận · Chỉ định người kiểm chứng', exact: true })
     .click();
   await expect(page.getByText(/Người kiểm chứng được chỉ định: Member Gateway./)).toBeVisible();
+  await openRefundActions();
   await expect(page.getByRole('button', { name: 'Xác nhận nhận hoàn tiền' })).toBeVisible();
   // The assigned member confirms in their own session; mirror the backend result.
   Object.assign(row!, {
@@ -170,4 +174,138 @@ test('HTTP mock: refund create/report/nonreceipt/cancel and receipt/consent/reve
     'consent-reversal',
     'reverse',
   ]);
+});
+
+test('HTTP mock: a member can confirm their own refund without management actions', async ({
+  page,
+  gateway,
+}) => {
+  const trip = gateway.trips.find((item) => item.id === tripId)!;
+  trip.current_membership.role = 'MEMBER';
+  trip.permissions.can_update = false;
+  const fund = {
+    id: fundId,
+    trip_id: tripId,
+    holder_user_id: verifierId,
+    currency: 'VND',
+    budget_amount: null,
+    current_balance: '500000',
+    reserved_refund: '200000',
+    available_balance: '300000',
+    status: 'OPEN',
+    finance_version: 7,
+    closed_at: null,
+  };
+  const ownRefund: Record<string, unknown> = {
+    id: refundId,
+    fund_id: fundId,
+    member_user_id: gateway.profile.id,
+    amount: '100000',
+    reason: 'Hoàn phần dư của thành viên',
+    status: 'HOLDER_REPORTED',
+    holder_reported_at: '2026-11-12T01:00:00Z',
+    confirmed_at: null,
+    nonreceipt_confirmed_at: null,
+    reversal_requested_at: null,
+    reversal_consented_at: null,
+    created_at: '2026-11-12T00:00:00Z',
+    updated_at: '2026-11-12T01:00:00Z',
+    version: 2,
+    finance_version: 7,
+  };
+  const otherRefunds = [
+    {
+      ...ownRefund,
+      id: '33333333-2222-4222-8222-222222222222',
+      member_user_id: verifierId,
+      amount: '50000',
+      reason: 'Khoản hoàn của người khác đang chờ xác nhận',
+    },
+    {
+      ...ownRefund,
+      id: '44444444-2222-4222-8222-222222222222',
+      member_user_id: verifierId,
+      amount: '50000',
+      reason: 'Khoản hoàn của người khác đang chờ chuyển',
+      status: 'PENDING',
+      holder_reported_at: null,
+    },
+  ];
+  const writes: string[] = [];
+  await page.route('**/api/v1/**', async (route) => {
+    const request = route.request(),
+      path = new URL(request.url()).pathname;
+    const respond = (data: unknown) =>
+      route.fulfill({ json: { data, meta: { correlation_id: 'mock-only' } } });
+    if (path === `/api/v1/trips/${tripId}/fund`) return respond(fund);
+    if (path.endsWith('/destinations')) return respond([]);
+    if (request.method() === 'GET' && path.startsWith(`/api/v1/funds/${fundId}/`))
+      return respond({
+        items: path.endsWith('/refunds') ? [ownRefund, ...otherRefunds] : [],
+        next_cursor: null,
+      });
+    if (
+      request.method() === 'POST' &&
+      (path.endsWith('/refunds') || path.startsWith('/api/v1/refunds/'))
+    ) {
+      expect(path).toBe(`/api/v1/refunds/${refundId}/confirm-received`);
+      expect(request.postDataJSON()).toEqual({
+        expected_finance_version: 7,
+        expected_version: 2,
+      });
+      writes.push(path);
+      Object.assign(ownRefund, {
+        status: 'CONFIRMED',
+        confirmed_at: '2026-11-12T02:00:00Z',
+        confirmed_by_user_id: gateway.profile.id,
+        confirmation_mode: 'RECIPIENT',
+        independent_verification: true,
+        updated_at: '2026-11-12T02:00:00Z',
+        version: 3,
+        finance_version: ++fund.finance_version,
+      });
+      fund.current_balance = '400000';
+      fund.reserved_refund = '100000';
+      return respond(ownRefund);
+    }
+    return route.fallback();
+  });
+  await login(page);
+  await page.goto(`/trips/${tripId}/fund`);
+  await page.getByRole('button', { name: 'Cài đặt quỹ', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true });
+  await settings.getByRole('button', { name: 'Hoàn tiền', exact: true }).click();
+  const ownRow = settings.getByRole('article', { name: 'Hoàn tiền Trang Gateway', exact: true });
+  const otherRows = settings.getByRole('article', {
+    name: 'Hoàn tiền Member Gateway',
+    exact: true,
+  });
+  await expect(ownRow.getByText('Chờ người nhận xác nhận / đối chiếu')).toBeVisible();
+  await expect(otherRows).toHaveCount(2);
+  await expect(otherRows.getByRole('button', { name: /^Thao tác hoàn tiền cho / })).toHaveCount(0);
+  for (const name of [
+    'Tạo phương án hoàn tiền',
+    'Báo đã hoàn tiền',
+    'Hủy hoàn tiền',
+    'Chỉ định người kiểm chứng',
+    'Yêu cầu đảo hoàn tiền',
+    'Đảo hoàn tiền',
+  ]) {
+    await expect(
+      settings.getByRole('button', { name, exact: true, includeHidden: true }),
+    ).toHaveCount(0);
+  }
+  await openFinanceRowActions(ownRow, /^Thao tác hoàn tiền cho /);
+  await expect(ownRow.getByRole('button', { name: 'Báo chưa nhận hoàn tiền' })).toBeVisible();
+  await ownRow.getByRole('button', { name: 'Xác nhận nhận hoàn tiền', exact: true }).click();
+  await settings
+    .getByRole('button', { name: 'Xác nhận · Xác nhận nhận hoàn tiền', exact: true })
+    .click();
+  await expect(ownRow.getByText('Đã nhận', { exact: true })).toBeVisible();
+  await expect(ownRow.getByText(/Cách xác nhận: Người nhận tự xác nhận/)).toBeVisible();
+  await expect(ownRow.getByRole('button', { name: 'Xác nhận nhận hoàn tiền' })).toHaveCount(0);
+  await expect(
+    settings.getByRole('button', { name: 'Yêu cầu đảo hoàn tiền', includeHidden: true }),
+  ).toHaveCount(0);
+  expect(writes).toEqual([`/api/v1/refunds/${refundId}/confirm-received`]);
 });

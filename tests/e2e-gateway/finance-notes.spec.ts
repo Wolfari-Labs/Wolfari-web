@@ -88,6 +88,7 @@ test('HTTP mock: outside-fund note CRUD does not change balance and preserves nu
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
   ).toEqual([]);
+  await openFinanceRowActions(row);
   await row.getByRole('button', { name: 'Xóa ghi chú', exact: true }).click();
   await page.getByRole('button', { name: 'Xác nhận · Xóa ghi chú' }).click();
   await expect(row).toHaveCount(0);

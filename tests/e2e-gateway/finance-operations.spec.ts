@@ -41,15 +41,14 @@ test('HTTP mock: fund settings hide management sections for a trip member', asyn
   const settings = page.getByRole('dialog', { name: 'Cài đặt quỹ nhóm', exact: true });
   const navigation = settings.getByRole('navigation', { name: 'Các phần cài đặt quỹ' });
   const receivingShortcut = settings.getByRole('button', { name: 'Xem thông tin nhận tiền' });
-  const managementSections = [
-    'Hoàn tiền',
-    'Thông tin nhận tiền',
-    'Bàn giao Fund Holder',
-    'Đóng Finance',
-  ];
+  const managementSectionIds = ['receiving', 'closure'];
   await expect(navigation.getByRole('button', { name: 'Đợt đóng góp' })).toBeVisible();
-  for (const name of managementSections) {
-    await expect(navigation.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await expect(navigation.getByRole('button', { name: 'Hoàn tiền', exact: true })).toBeVisible();
+  await expect(
+    navigation.getByRole('button', { name: 'Bàn giao Fund Holder', exact: true }),
+  ).toBeVisible();
+  for (const section of managementSectionIds) {
+    await expect(navigation.locator(`#fund-settings-${section}-toggle`)).toHaveCount(0);
   }
   await expect(receivingShortcut).toHaveCount(0);
   await navigation.getByRole('button', { name: 'Đợt đóng góp' }).click();
@@ -60,8 +59,8 @@ test('HTTP mock: fund settings hide management sections for a trip member', asyn
   holder = gateway.profile.id;
   const reload = settings.getByRole('button', { name: 'Tải lại quỹ' });
   await reload.click();
-  for (const name of managementSections) {
-    await expect(navigation.getByRole('button', { name, exact: true })).toBeVisible();
+  for (const section of managementSectionIds) {
+    await expect(navigation.locator(`#fund-settings-${section}-toggle`)).toBeVisible();
   }
   await receivingShortcut.click();
   await expect(settings.getByRole('heading', { name: 'Thông tin nhận tiền' })).toBeVisible();

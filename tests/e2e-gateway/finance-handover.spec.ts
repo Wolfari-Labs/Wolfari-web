@@ -119,7 +119,8 @@ test('HTTP mock: Holder handover nominate, stale snapshot refresh, confirm and c
   await openSection();
   await expect(page.getByText('Chưa có lần bàn giao người giữ quỹ nào.')).toBeVisible();
   await page.getByRole('button', { name: 'Đề cử người giữ quỹ mới', exact: true }).click();
-  await page.getByLabel('Người giữ quỹ mới', { exact: true }).selectOption(nominee);
+  await page.getByRole('combobox', { name: 'Người giữ quỹ mới', exact: true }).click();
+  await page.getByRole('option', { name: 'Member Gateway', exact: true }).click();
   await page
     .getByRole('button', { name: 'Xác nhận · Đề cử người giữ quỹ mới', exact: true })
     .click();
@@ -146,7 +147,11 @@ test('HTTP mock: Holder handover nominate, stale snapshot refresh, confirm and c
   await page.getByRole('button', { name: 'Hủy bàn giao', exact: true }).click();
   await page.getByLabel('Lý do hủy', { exact: true }).fill('Đổi kế hoạch');
   await page.getByRole('button', { name: 'Xác nhận · Hủy bàn giao', exact: true }).click();
-  await expect(page.getByText('Lý do hủy: Đổi kế hoạch')).toBeVisible();
+  const cancellation = page.locator('dl > div').filter({
+    has: page.locator('dt', { hasText: /^Lý do hủy$/ }),
+  });
+  await expect(cancellation.locator('dd')).toBeVisible();
+  await expect(cancellation.locator('dd')).toHaveText('Đổi kế hoạch');
   await page.setViewportSize({ width: 402, height: 850 });
   expect(
     (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations,
